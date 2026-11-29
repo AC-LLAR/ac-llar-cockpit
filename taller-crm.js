@@ -298,7 +298,7 @@
   // Dar o ver la cita en TALLER → Calendario (o: { caso_id } o { garantia_id }; fecha: día a mostrar)
   const darCitaCal = (o, fecha) => irA("calendario", { acllar_cal_colocar: JSON.stringify(o), ...(fecha ? { acllar_cal_ir: fecha } : {}) });
   // Mecánicos del taller y su color en el calendario
-  const MECANICOS_CAL = [["Ali", "#2563EB"], ["Carlos", "#16A34A"], ["Hugo", "#EA580C"], ["Sebastián", "#9333EA"], ["Agente externo", "#0E7490"]];
+  const MECANICOS_CAL = [["Ali", "#2563EB"], ["Carlos", "#16A34A"], ["Hugo", "#EA580C"], ["Nicolás", "#9333EA"], ["Agente externo", "#0E7490"]];
   const colorMec = (m) => (MECANICOS_CAL.find((x) => x[0] === m) || [null, "#64748B"])[1];
   // Botones para elegir mecánico (uno de color por mecánico)
   const ElegirMecanico = ({ T, value, onChange, disabled, compacto }) => h("div", { "data-mec-elegir": "1", style: { display: "flex", gap: "5px", flexWrap: "wrap" } },

@@ -12,7 +12,7 @@
     buscarClientes, ResultadoCliente, qSafe, pad, Bitacora, ChipCli, ChipNueva, NombreLink, esNueva, irA, yo, fLarga } = U;
   const { useState, useEffect, useRef } = React;
 
-  const MECANICOS = ["Ali", "Carlos", "Hugo", "Sebastián", "Agente externo"];
+  const MECANICOS = ["Ali", "Carlos", "Hugo", "Nicolás", "Agente externo"];
   const COMERCIALES = ["Pablo", "Gonzalo", "Sebastián"];
   const EST = {
     senado: { l: "Señado · pendiente de pago", c: "ambar", f: 0 },

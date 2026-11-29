@@ -11,7 +11,7 @@
   const { useState, useEffect, useRef, useMemo } = React;
 
   // ---------- configuración ----------
-  const MECANICOS = U.MECANICOS_CAL || [["Ali", "#2563EB"], ["Carlos", "#16A34A"], ["Hugo", "#EA580C"], ["Sebastián", "#9333EA"], ["Agente externo", "#0E7490"]];
+  const MECANICOS = U.MECANICOS_CAL || [["Ali", "#2563EB"], ["Carlos", "#16A34A"], ["Hugo", "#EA580C"], ["Nicolás", "#9333EA"], ["Agente externo", "#0E7490"]];
   const SIN_MEC = "#64748B";
   const colorMec = (m) => (MECANICOS.find((x) => x[0] === m) || [null, SIN_MEC])[1];
   const TIPOS = [["taller", "Cita de taller", "🔧"], ["garantia", "Garantía", "🛡"], ["recogida", "Recogida / entrega", "🚐"], ["entrega_vn", "Entrega vehículo nuevo", "🔑"], ["llamada", "Llamada", "📞"], ["bloqueo", "Bloqueo / cerrado", "⛔"], ["otro", "Otro", "•"]];
