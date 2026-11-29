@@ -15,10 +15,54 @@
 
   const POSVENTA = "post-venta@ac-llar.com";
   const FAB_GARANTIA = [["Benimar", "Benimar"], ["Roller Team", "Roller Team"], ["Otro", "Otro"]];
-  const FAB_CHASIS = [["Ford", "Ford"], ["Fiat", "Fiat"], ["Peugeot", "Peugeot"], ["Otro", "Otro"]];
   const ETIQUETAS = [["cliente", "Enviada por el cliente"], ["antes", "Antes"], ["despues", "Después"], ["pieza", "Pieza cambiada"], ["otra", "Otra"]];
   const COBERTURA = [["cubre", "Cubre garantía"], ["no_cubre", "No cubre"], ["a_valorar", "A valorar"]];
   const COB_C = { cubre: "verde", no_cubre: "rojo", a_valorar: "ambar" };
+  // ¿Quién responde de cada problema? Es el primer filtro de la garantía.
+  const RESP_C = { nosotros: "azul", fabricante: "verde", empresa: "violeta", no_cubre: "rojo" };
+  const fabDe = (g) => (g && g.fabricante && g.fabricante !== "Otro" ? g.fabricante : "Fabricante");
+  const respOpts = (g) => [["nosotros", "AC·LLAR"], ["fabricante", fabDe(g)], ["empresa", "Otra empresa"], ["no_cubre", "No cubre (paga el cliente)"]];
+  const respLbl = (k, g, emp) => (k === "nosotros" ? "AC·LLAR" : k === "fabricante" ? fabDe(g) : k === "empresa" ? emp || "Otra empresa" : k === "no_cubre" ? "No cubre" : "Sin decidir");
+  const empresaDe = (p, g) => (p.responde === "fabricante" ? fabDe(g) : p.responde === "empresa" ? (String(p.empresa || "").trim() || "Otra empresa") : null);
+  // Marcas de accesorios y chasis que suelen tener su propia garantía (para sugerir «Otra empresa»)
+  const EMPRESAS = ["Thetford", "Dometic", "Truma", "Fiamma", "Thule", "Webasto", "Alde", "Remis", "Seitz", "Victron", "Telair", "Teleco", "Maxview", "Lippert", "Al-Ko", "Omnistor",
+    "Eberspächer", "Vitrifrigo", "Isotherm", "Schaudt", "CBE", "Nordelettronica", "Votronic", "Büttner", "Ford", "Fiat", "Peugeot", "Citroën", "Mercedes", "Renault", "Iveco", "Volkswagen"];
+  const sinTilde = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const detectarEmpresa = (txt) => { const t = sinTilde(txt); return EMPRESAS.find((e) => new RegExp(`(^|[^a-z0-9])${sinTilde(e).replace("-", "-?")}([^a-z0-9]|$)`).test(t)) || null; };
+  // Nºs de gestión por empresa. Los expedientes antiguos sin «gestiones» cuentan sus números como del fabricante.
+  const gestionesDe = (g) => { const gs = Array.isArray(g && g.gestiones) ? g.gestiones.filter((x) => x && x.empresa) : [];
+    if (gs.length) return gs.map((x) => ({ empresa: x.empresa, nums: (x.nums || []).filter(Boolean) }));
+    const n = numsGestion(g); return n.length ? [{ empresa: fabDe(g), nums: n }] : []; };
+  const numsDe = (g, emp) => ((gestionesDe(g).find((x) => sinTilde(x.empresa) === sinTilde(emp)) || {}).nums || []);
+  const patchGestiones = (gs) => { const lim = gs.map((x) => ({ empresa: x.empresa, nums: [...new Set((x.nums || []).map((y) => String(y).trim()).filter(Boolean))] })).filter((x) => x.nums.length);
+    const todos = [...new Set(lim.flatMap((x) => x.nums))]; return { gestiones: lim, reclamaciones: todos, reclamacion_no: todos[0] || null }; };
+  const conNums = (g, emp, nums) => { const gs = gestionesDe(g); const i = gs.findIndex((x) => sinTilde(x.empresa) === sinTilde(emp));
+    if (i >= 0) gs[i] = { ...gs[i], nums }; else gs.push({ empresa: emp, nums }); return patchGestiones(gs); };
+  // Empresas que responden (fabricante u otra) según los problemas, más las que ya tienen nº de gestión
+  const empresasDe = (g, problemas) => { const out = []; const add = (e) => { if (e && !out.some((x) => sinTilde(x) === sinTilde(e))) out.push(e); };
+    problemas.forEach((p) => add(empresaDe(p, g))); gestionesDe(g).forEach((x) => add(x.empresa)); return out; };
+
+  // Separa la descripción en problemas: uno por línea o viñeta; las subviñetas se suman al anterior; los párrafos largos se parten en frases.
+  // Los títulos tipo «FUERA DE GARANTÍA:» o «REPARACIÓN:» marcan lo que viene después como «No cubre». Sugiere la empresa si nombra una marca.
+  const RUIDO_G = [/^(de|from|enviado|sent|para|to|asunto|subject|cc|fecha|date)\s*:/i, /^enviado desde mi/i, /^sent from my/i,
+    /^(hola|buen(os|as)? (d[ií]as|tardes|noches)|buenas|saludos|un saludo|un cordial saludo|saludos cordiales|gracias|muchas gracias|atentamente|un abrazo)[\s,.!¡]*$/i];
+  const VIN_G = /^\s*(?:[•·▪◦●○\-–—*]|o(?=\s)|\d{1,2}[.)]|[a-z][.)])\s*/i;
+  function partirProblemas(texto, fab) {
+    const out = []; let seccion = null; if (!texto) return out;
+    String(texto).replace(/\r/g, "").replace(/\u00a0/g, " ").split("\n").forEach((l0) => {
+      const crudo = l0.replace(/\t/g, " "); let l = crudo.trim(); if (!l || RUIDO_G.some((re) => re.test(l))) return;
+      const sub = (/^\s*o\s/.test(crudo) || /^\s{2,}[•·▪◦●○\-–—*]/.test(crudo) || /^\s*[◦○]/.test(crudo)) && out.length > 0;
+      const vin = VIN_G.test(l); if (vin) l = l.replace(VIN_G, "").trim(); if (!l) return;
+      if (!vin && l.length <= 60 && /:$/.test(l)) { seccion = /fuera de garant|no cubre|cobrar|reparaci[oó]n|presupuesto/i.test(l) ? "no_cubre" : null; return; }
+      if (sub) { const p = out[out.length - 1]; p.t = `${p.t.replace(/[.\s]+$/, "")}. ${l}`; if (!p.empresa) { const e = detectarEmpresa(l); if (e && sinTilde(e) !== sinTilde(fab)) { p.empresa = e; if (!p.responde) p.responde = "empresa"; } } return; }
+      const frases = l.length > 160 ? l.split(/(?<=[.!?])\s+(?=[¿¡A-ZÁÉÍÓÚÑ0-9])/) : [l];
+      frases.forEach((f) => { f = f.trim(); if (!f) return;
+        const e = detectarEmpresa(f), otra = e && sinTilde(e) !== sinTilde(fab);
+        const resp = seccion === "no_cubre" || /hay que cobrar|se cobra|cobrarlo|a cargo del cliente/i.test(f) ? "no_cubre" : otra ? "empresa" : null;
+        out.push({ t: f, responde: resp, empresa: otra ? e : null }); });
+    });
+    return out;
+  }
   const NOW = "__now__";
   // Estados. cli: solo para clientes · flota: solo para vehículos de alquiler · cita: pide fecha · codigo: pide el código de garantía
   const EST = {
@@ -45,11 +89,11 @@
     descartada: { l: "Descartada", c: "gris", fin: true, f: 4, sig: [] },
   };
   const est = (k) => EST[k] || { l: k || "—", c: "gris", sig: [] };
-  const FASES = ["Consulta", "Análisis y respuesta", "Fabricante", "Cita o envío", "Cerrado"];
+  const FASES = ["Consulta", "Análisis y respuesta", "Fabricante / empresa", "Cita o envío", "Cerrado"];
   const CAMPOS = { reclamaciones: "Nºs de gestión del fabricante", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviada", estado: "Estado", fabricante: "Fabricante", descripcion: "Descripción", reclamacion_no: "Nº de gestión del fabricante", motivo_cierre: "Motivo del cierre", resultado: "Resultado", concesionario: "Concesionario", cita_at: "Cita",
     notas: "Notas", vehiculo: "Vehículo", tramitada_at: "Tramitada", resolucion_at: "Resolución", horas: "Horas", horas_aprobadas: "Horas aprobadas", mecanico: "Mecánico", fecha: "Fecha",
     referencia: "Referencia", cantidad: "Cantidad", origen_pieza: "Origen", repuesto_recibido_at: "Recibida / repuesta", anulada: "Anulada", fecha_entrada: "Entrada", archivado: "Archivado",
-    cobertura: "Cobertura", info_pedida_at: "Información pedida", cliente_informado_at: "Cliente informado", presupuesto_caso_id: "Presupuesto en Casos", tipo: "Tipo", caso_id: "Caso" };
+    cobertura: "Cobertura", responde: "Quién responde", empresa: "Empresa", gestiones: "Nºs de gestión", info_pedida_at: "Información pedida", cliente_informado_at: "Cliente informado", presupuesto_caso_id: "Presupuesto en Casos", tipo: "Tipo", caso_id: "Caso" };
   const num = (v) => (v === "" || v == null ? null : Number(String(v).replace(",", ".")));
   const fmtH = (n) => `${Number(n || 0).toLocaleString("es-ES", { maximumFractionDigits: 2 })} h`;
   const vehLinea = (v) => { const x = v || {}; return [x.ac, x.modelo, x.matricula ? normMat(x.matricula) : null].filter(Boolean).join(" · ") || "—"; };
@@ -63,7 +107,7 @@
     const tr = vivas.filter((l) => l.tipo === "trabajo"); // expedientes antiguos
     return { horas: [...pr, ...tr].reduce((a, l) => a + Number(l.horas || 0), 0),
       piezas: pz.reduce((a, l) => a + Number(l.cantidad || 0), 0), lineasPieza: pz.length,
-      pendFab: pz.filter((l) => !l.repuesto_recibido_at).length, problemas: pr.length };
+      pendFab: pz.filter((l) => !l.repuesto_recibido_at && l.origen_pieza !== "stock").length, problemas: pr.length };
   }
   function aviso(g, t) {
     const hEst = horas(g.estado_at || g.created_at), d = Math.floor(hEst / 24), e = g.estado;
@@ -93,6 +137,11 @@
       if (k === "estado") return `Estado: ${est(v.de).l} → ${est(v.a).l}`;
       if (k === "anulada") return v.a ? "anulado" : "reactivado";
       if (k === "repuesto_recibido_at") return v.a ? "pieza recibida / repuesta" : "desmarcada como recibida";
+      if (k === "responde") return `Quién responde: ${v.de ? respLbl(v.de, null, d.empresa && d.empresa.de) : "—"} → ${v.a ? respLbl(v.a, null, d.empresa && d.empresa.a) : "—"}`;
+      if (k === "empresa" && d.responde) return null;
+      if (k === "origen_pieza") return `Origen de la pieza: ${ORIGEN_L[v.de] || "—"} → ${ORIGEN_L[v.a] || "—"}`;
+      if (k === "gestiones") { const f = (x) => (x || []).map((y) => `${y.empresa}: ${(y.nums || []).join(", ") || "—"}`).join(" · ") || "—"; return `Nºs de gestión: ${f(v.de)} → ${f(v.a)}`; }
+      if ((k === "reclamaciones" || k === "reclamacion_no") && d.gestiones) return null;
       if (k === "cobertura") return `Cobertura: ${(COBERTURA.find((x) => x[0] === v.de) || ["", "—"])[1]} → ${(COBERTURA.find((x) => x[0] === v.a) || ["", "—"])[1]}`;
       if (k === "vehiculo" && U.difVeh) { const t = U.difVeh(v.de, v.a); if (t) return "Vehículo · " + t; }
       if (k === "reclamaciones") { const de = v.de || [], a = v.a || []; const mas = a.filter((x) => !de.includes(x)), menos = de.filter((x) => !a.includes(x));
@@ -103,22 +152,24 @@
     });
     return pref + (partes.filter(Boolean).join(" · ") || "cambio");
   }
-  // Nºs de gestión del fabricante: puede haber varios (garantías tramitadas por separado). Se añaden y se quitan; queda en el historial.
-  function NumsGestion({ T, g, upd, trab, chasis, siempre }) {
-    const nums = numsGestion(g); const [abierto, setAbierto] = useState(false); const [n, setN] = useState("");
-    const guardar = async (nl, txt) => upd({ reclamaciones: nl, reclamacion_no: nl[0] || null }, txt);
+  const ORIGEN_L = { stock: "De stock", fabricante: "La manda quien responde", pedida: "Pedida por nosotros" };
+  // Nºs de gestión de una empresa: puede haber varios (garantías tramitadas por separado). Se añaden y se quitan; queda en el historial.
+  function NumsGestion({ T, g, upd, trab, siempre, empresa }) {
+    const emp = empresa || fabDe(g);
+    const nums = numsDe(g, emp); const [abierto, setAbierto] = useState(false); const [n, setN] = useState("");
+    const guardar = async (nl, txt) => upd(conNums(g, emp, nl), txt);
     const add = async () => { const x = n.trim(); if (!x) return; if (nums.includes(x)) { setN(""); setAbierto(false); return; } if (await guardar([...nums, x], "Nº de gestión añadido.")) { setN(""); setAbierto(false); } };
     const quitar = (x) => { if (window.confirm(`¿Quitar el nº de gestión ${x}? Queda en el historial.`)) guardar(nums.filter((y) => y !== x), "Nº de gestión quitado."); };
     const mono = { fontFamily: "'JetBrains Mono', monospace" };
     return h("span", { "data-g-nums": "1", style: { display: "inline-flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } },
-      nums.map((x) => h(Chip, { key: x, c: "violeta" }, chasis ? "Ref. " : "Nº de gestión ", h("span", { style: mono }, x),
+      nums.map((x) => h(Chip, { key: x, c: "violeta" }, "Nº ", h("span", { style: mono }, x),
         h("button", { "data-g-num-quitar": x, onClick: () => quitar(x), disabled: trab, title: "Quitar este nº", style: { border: "none", background: "transparent", cursor: "pointer", color: "inherit", fontWeight: 800, marginLeft: "4px", padding: 0 } }, "×"))),
       abierto ? h("span", { style: { display: "inline-flex", gap: "4px" } },
-        h("input", { "data-g-num-nuevo": "1", autoFocus: true, value: n, onChange: (e) => setN(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") add(); if (e.key === "Escape") setAbierto(false); }, placeholder: "nº del fabricante",
+        h("input", { "data-g-num-nuevo": "1", autoFocus: true, value: n, onChange: (e) => setN(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") add(); if (e.key === "Escape") setAbierto(false); }, placeholder: `nº de ${emp}`,
           style: { ...inp(T), width: "170px", padding: "3px 8px", fontSize: "12.5px", ...mono } }),
         h("button", { "data-g-num-ok": "1", onClick: add, disabled: trab || !n.trim(), style: { ...btn(T, "p"), padding: "3px 10px", fontSize: "12px" } }, "Añadir"),
         h("button", { onClick: () => { setAbierto(false); setN(""); }, style: { ...btn(T, "s"), padding: "3px 8px", fontSize: "12px" } }, "×"))
-        : nums.length || siempre ? h("button", { "data-g-num-add": "1", onClick: () => setAbierto(true), style: { ...btn(T, "s"), padding: "2px 9px", fontSize: "12px" } }, nums.length ? "＋ otro nº" : "＋ Añadir nº") : null);
+        : nums.length || siempre ? h("button", { "data-g-num-add": emp, onClick: () => setAbierto(true), style: { ...btn(T, "s"), padding: "2px 9px", fontSize: "12px" } }, nums.length ? "＋ otro nº" : "＋ Añadir nº de gestión") : null);
   }
   async function comprimir(file) {
     try {
@@ -136,9 +187,15 @@
     pedir: (g) => `Hola ${nomPila(g.cliente)}, somos el taller de AC·LLAR. Para poder tramitar la garantía de tu ${vehCorto(g.vehiculo)}, envíanos por favor a ${POSVENTA} fotos de cada problema y una explicación detallada: qué ocurre, desde cuándo y dónde exactamente. Pon en el asunto: Garantía ${g.numero}${g.vehiculo && g.vehiculo.matricula ? " · " + normMat(g.vehiculo.matricula) : ""}. ¡Gracias!`,
     cobertura: (g, ls) => {
       const pr = ls.filter((l) => l.tipo === "problema" && !l.anulada);
-      const bloque = (k, t) => { const xs = pr.filter((p) => p.cobertura === k); return xs.length ? `\n\n${t}:\n` + xs.map((p) => "- " + p.descripcion).join("\n") : ""; };
-      return `Hola ${nomPila(g.cliente)}, hemos revisado lo que nos enviaste de tu ${vehCorto(g.vehiculo)}.` + bloque("cubre", "Lo tramitamos en garantía") + bloque("no_cubre", "No entra en garantía") + bloque("a_valorar", "Pendiente de valorar con el fabricante") +
-        `\n\nTramitamos la garantía con ${g.fabricante || "el fabricante"} y te avisamos para darte cita en cuanto tengamos su respuesta y las piezas.` + (pr.some((p) => p.cobertura === "no_cubre") ? " Si quieres que reparemos también lo que no entra en garantía, te preparamos un presupuesto." : "");
+      const lista = (xs) => xs.map((p) => "- " + p.descripcion).join("\n");
+      const emps = empresasDe(g, pr).filter((e) => pr.some((p) => empresaDe(p, g) === e));
+      const nos = pr.filter((p) => p.responde === "nosotros"), no = pr.filter((p) => p.responde === "no_cubre"), pend = pr.filter((p) => !p.responde);
+      return `Hola ${nomPila(g.cliente)}, hemos revisado lo que nos enviaste de tu ${vehCorto(g.vehiculo)}.` +
+        (nos.length ? `\n\nLo cubrimos nosotros en garantía:\n${lista(nos)}` : "") +
+        emps.map((e) => `\n\nLo tramitamos en garantía con ${e}:\n${lista(pr.filter((p) => empresaDe(p, g) === e))}`).join("") +
+        (no.length ? `\n\nNo entra en garantía:\n${lista(no)}` : "") + (pend.length ? `\n\nPendiente de valorar:\n${lista(pend)}` : "") +
+        (emps.length ? `\n\nTe avisamos para darte cita en cuanto tengamos la respuesta de ${emps.join(" y ")} y las piezas.` : nos.length ? "\n\nTe avisamos para darte cita." : "") +
+        (no.length ? " Si quieres que reparemos también lo que no entra en garantía, te preparamos un presupuesto." : "");
     },
     cita: (g) => { const d = new Date(g.cita_at); return `Hola ${nomPila(g.cliente)}, te confirmamos la cita en el taller de AC·LLAR para tu ${vehCorto(g.vehiculo)}: ${["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][d.getDay()]} ${pad(d.getDate())}/${pad(d.getMonth() + 1)} a las ${pad(d.getHours())}:${pad(d.getMinutes())}.`; },
     recoger: (g) => `Hola ${nomPila(g.cliente)}, tu ${vehCorto(g.vehiculo)} ya está reparado y listo para recoger en el taller de AC·LLAR.`,
@@ -171,7 +228,7 @@
       if (!sb() || sinAcceso) { setCargando(false); return; }
       const [a, b] = await Promise.all([
         sb().from("garantias").select("*, cliente:crm_clientes(id,nombre,apellidos,bc_no,tipo_cliente), caso:crm_casos!garantias_caso_id_fkey(id,clave)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
-        sb().from("garantia_lineas").select("garantia_id,tipo,horas,horas_aprobadas,cantidad,origen_pieza,repuesto_recibido_at,anulada").limit(20000),
+        sb().from("garantia_lineas").select("garantia_id,tipo,horas,horas_aprobadas,cantidad,origen_pieza,repuesto_recibido_at,anulada,responde,empresa").limit(20000),
       ]);
       if (a.error) { // por si la columna Clave no se pudiera leer: carga como antes, sin ella
         const r2 = await sb().from("garantias").select("*, cliente:crm_clientes(id,nombre,apellidos,bc_no,tipo_cliente)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000);
@@ -187,7 +244,7 @@
     const tot = {}; lista.forEach((g) => { tot[g.id] = totales(lineas.filter((l) => l.garantia_id === g.id)); });
     const q = txt.trim().toLowerCase();
     const visibles0 = lista.filter((g) => (filtro === "abiertas" ? !est(g.estado).fin : filtro === "cerradas" ? est(g.estado).fin : true))
-      .filter((g) => !q || [g.numero, g.fabricante, g.descripcion, numsGestion(g).join(" "), vehLinea(g.vehiculo), g.vehiculo && g.vehiculo.bastidor, g.cliente && nombreCli(g.cliente)].join(" ").toLowerCase().includes(q));
+      .filter((g) => !q || [g.numero, g.fabricante, g.descripcion, numsGestion(g).join(" "), gestionesDe(g).map((x) => x.empresa).join(" "), lineas.filter((l) => l.garantia_id === g.id && l.empresa).map((l) => l.empresa).join(" "), vehLinea(g.vehiculo), g.vehiculo && g.vehiculo.bastidor, g.cliente && nombreCli(g.cliente)].join(" ").toLowerCase().includes(q));
     const visibles = ordenar(visibles0, orden, ORDEN_G(tot));
     const cuenta = (xs) => lista.filter((g) => xs.includes(g.estado)).length;
     const kpis = [
@@ -201,7 +258,7 @@
     const td = { padding: "11px 12px", borderBottom: `1px solid ${T.border}`, verticalAlign: "top", fontSize: "13.5px" };
     return h("div", { "data-garantias": "1", style: { fontFamily: F.body, color: T.ink, display: "flex", flexDirection: "column", gap: "16px" } },
       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" } },
-        h("input", { type: "search", value: txt, onChange: (e) => setTxt(e.target.value), "aria-label": "Buscar garantía", placeholder: "Buscar por nº, nº de gestión del fabricante, matrícula, bastidor, cliente o fabricante", style: { ...inp(T), flex: "1 1 420px", height: "46px", borderRadius: "12px" } }),
+        h("input", { type: "search", value: txt, onChange: (e) => setTxt(e.target.value), "aria-label": "Buscar garantía", placeholder: "Buscar por nº, nº de gestión, matrícula, bastidor, cliente, fabricante o empresa", style: { ...inp(T), flex: "1 1 420px", height: "46px", borderRadius: "12px" } }),
         h("button", { "data-g-nueva": "1", onClick: () => setNueva(true), style: { ...btn(T, "p"), height: "46px", padding: "0 20px", fontSize: "15px" } }, "+ Nueva garantía")),
       h("div", { style: { display: "flex", justifyContent: "space-between", gap: "10px", flexWrap: "wrap", alignItems: "center", marginTop: "-6px" } },
         h("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Garantías de vehículos de clientes, propios o externos. Cada una queda también registrada como caso en Casos."),
@@ -216,14 +273,21 @@
         : !visibles.length ? h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.inkSoft } }, lista.length ? "Ningún expediente con ese filtro." : "Todavía no hay expedientes.")
         : h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", overflowX: "auto" } },
           h("table", { style: { width: "100%", borderCollapse: "collapse", minWidth: "1040px" } },
-            h("thead", null, h("tr", null, [["Nº", "numero"], ["Vehículo", "vehiculo"], ["Cliente", "cliente"], ["Clave"], ["Fabricante · nº gestión", "fabricante"], ["Estado", "estado"], ["Horas", "horas"], ["Piezas"], ["Entrada", "entrada"]].map(([x, k]) => h(ThOrd, { key: x, T, th, label: x, k, orden, setOrden })))),
+            h("thead", null, h("tr", null, [["Nº", "numero"], ["Vehículo", "vehiculo"], ["Cliente", "cliente"], ["Clave"], ["Quién responde · nº gestión", "fabricante"], ["Estado", "estado"], ["Horas", "horas"], ["Piezas"], ["Entrada", "entrada"]].map(([x, k]) => h(ThOrd, { key: x, T, th, label: x, k, orden, setOrden })))),
             h("tbody", null, visibles.map((g) => { const t = tot[g.id], s = est(g.estado), av = aviso(g, t);
               return h("tr", { key: g.id, "data-g-fila": g.numero, className: "acl-fila" + (esNueva(g) ? " acl-es-nueva" : ""), onClick: () => setAbierta(g.id), style: { cursor: "pointer" } },
                 h("td", { style: { ...td, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, whiteSpace: "nowrap" } }, esNueva(g) ? h("div", { style: { fontFamily: "inherit" } }, h(ChipNueva, { x: g })) : null, g.numero, g.tipo === "chasis" ? h("div", null, h(Chip, { c: "gris" }, "Chasis")) : null),
                 h("td", { style: td }, h("b", null, vehLinea(g.vehiculo)), g.vehiculo && g.vehiculo.bastidor ? h("div", { style: { fontSize: "12px", color: T.inkSoft, fontFamily: "'JetBrains Mono', monospace" } }, g.vehiculo.bastidor) : null),
                 h("td", { style: td }, esCli(g) ? h(React.Fragment, null, h(NombreLink, { c: g.cliente, onCliente: setFichaId }), h(ChipCli, { c: g.cliente })) : h(Chip, { c: "gris" }, "Flota alquiler")),
                 h("td", { style: { ...td, maxWidth: "200px" } }, g.caso ? h(CeldaClave, { T, valor: g.caso.clave, tabla: "crm_casos", id: g.caso.id }) : h(CeldaClave, { T, valor: g.clave, tabla: "garantias", id: g.id })),
-                h("td", { style: td }, g.fabricante || "—", numsGestion(g).map((n) => h("div", { key: n, style: { fontSize: "12px", fontFamily: "'JetBrains Mono', monospace", color: T.inkSoft } }, n))),
+                h("td", { style: td }, (() => { const pr = lineas.filter((l) => l.garantia_id === g.id && l.tipo === "problema" && !l.anulada);
+                  const emps = empresasDe(g, pr), nos = pr.some((l) => l.responde === "nosotros"), sinDec = pr.filter((l) => !l.responde).length;
+                  if (!pr.length && !emps.length) return h("span", { style: { color: T.inkSoft } }, g.fabricante || "—");
+                  return h("div", { "data-g-quien": g.numero, style: { display: "flex", flexDirection: "column", gap: "3px", alignItems: "flex-start" } },
+                    nos ? h(Chip, { c: RESP_C.nosotros }, "AC·LLAR") : null,
+                    emps.map((e) => h("div", { key: e }, h(Chip, { c: sinTilde(e) === sinTilde(fabDe(g)) ? RESP_C.fabricante : RESP_C.empresa }, e),
+                      numsDe(g, e).map((n) => h("div", { key: n, style: { fontSize: "12px", fontFamily: "'JetBrains Mono', monospace", color: T.inkSoft } }, n)))),
+                    sinDec ? h("span", { style: { fontSize: "12px", color: T.warn } }, `${sinDec} sin decidir`) : null); })()),
                 h("td", { style: td }, h(Chip, { c: s.c }, s.l), av ? h("div", { style: { marginTop: "4px" } }, h(Chip, { c: av.c }, av.t)) : null),
                 h("td", { style: { ...td, fontWeight: 700, whiteSpace: "nowrap" } }, fmtH(t.horas)),
                 h("td", { style: td }, t.lineasPieza ? `${t.piezas} (${t.lineasPieza - t.pendFab}/${t.lineasPieza} recibidas)` : "—"),
@@ -251,12 +315,11 @@
   window.AcllarGarantiasCrear = crearExpediente;
 
   function NuevoExpediente({ T, F, flota, onClose, onCreated }) {
-    const [tipo, setTipo] = useState("garantia");
+    const tipo = "garantia";
     const [qf, setQf] = useState(""); const [ac, setAc] = useState(null);
     const [fab, setFab] = useState("Benimar"); const [desc, setDesc] = useState("");
     const [err, setErr] = useState(""); const [guardando, setGuardando] = useState(false);
     const I = inp(T);
-    useEffect(() => { setFab(tipo === "chasis" ? "Ford" : "Benimar"); }, [tipo]);
     const flotaF = (flota || []).filter((v) => !qf.trim() || [v.id, v.model, v.plate, v.brand].join(" ").toLowerCase().includes(qf.trim().toLowerCase())).slice(0, 12);
     const guardar = async () => {
       setErr(""); if (!ac) { setErr("Elige el vehículo de la flota."); return; }
@@ -269,11 +332,10 @@
       h("div", { style: { position: "relative", width: "min(640px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, padding: "22px", display: "flex", flexDirection: "column", gap: "14px", fontFamily: F.body, color: T.ink } },
         h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("div", { style: { fontFamily: F.display, fontSize: "22px", fontWeight: 800 } }, "Garantía de un vehículo de alquiler"), h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×")),
         h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Solo para vehículos de nuestra flota. Para un cliente usa “+ Nueva garantía”."),
-        h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Tipo"), h(Seg, { T, opts: [["garantia", "Garantía"], ["chasis", "Gestión de chasis"]], value: tipo, onChange: setTipo })),
         ac ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", background: T.bg, borderRadius: "10px", padding: "10px 12px" } }, h("b", null, `${ac.id} · ${[ac.brand, ac.model].filter(Boolean).join(" ")} · ${ac.plate || "sin matrícula"}`), h("button", { onClick: () => setAc(null), style: btn(T, "s") }, "Cambiar"))
           : h("div", null, h(Field, { T, label: "Vehículo de la flota" }, h("input", { value: qf, onChange: (e) => setQf(e.target.value), placeholder: (flota || []).length ? "AC-xxx, modelo o matrícula" : "La flota no está disponible en esta cuenta", style: I })),
             h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "6px" } }, flotaF.map((v) => h("button", { key: v.id, onClick: () => setAc(v), style: btn(T, "s") }, `${v.id} · ${v.model || v.brand || ""} · ${v.plate || "—"}`)))),
-        h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Fabricante"), h(Seg, { T, opts: tipo === "chasis" ? FAB_CHASIS : FAB_GARANTIA, value: fab, onChange: setFab })),
+        h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Fabricante"), h(Seg, { T, opts: FAB_GARANTIA, value: fab, onChange: setFab })),
         h(Field, { T, label: tipo === "chasis" ? "Qué hay que gestionar" : "Descripción general (opcional)" }, h("textarea", { rows: 2, value: desc, onChange: (e) => setDesc(e.target.value), style: { ...I, resize: "vertical" } })),
         err ? h("div", { style: { color: T.danger, fontSize: "13px" } }, err) : null,
         h("div", { style: { display: "flex", justifyContent: "flex-end", gap: "10px" } }, h("button", { onClick: onClose, style: btn(T) }, "Cancelar"), h("button", { "data-g-crear": "1", onClick: guardar, disabled: guardando, style: btn(T, "p") }, guardando ? "Creando…" : "Crear expediente"))));
@@ -297,7 +359,7 @@
     const [g, setG] = useState(null); const [ls, setLs] = useState([]); const [fotos, setFotos] = useState([]); const [urls, setUrls] = useState({}); const [ev, setEv] = useState([]);
     const [d, setD] = useState({}); const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(false);
     const [nuevoProb, setNuevoProb] = useState(""); const [nuevoH, setNuevoH] = useState(""); const [verFoto, setVerFoto] = useState(null); const [etG, setEtG] = useState("");
-    const [pend, setPend] = useState(null); const [citaTmp, setCitaTmp] = useState(""); const [mecTmp, setMecTmp] = useState(null); const [codTmp, setCodTmp] = useState(""); const [envioPend, setEnvioPend] = useState(null);
+    const [pend, setPend] = useState(null); const [citaTmp, setCitaTmp] = useState(""); const [mecTmp, setMecTmp] = useState(null); const [codTmp, setCodTmp] = useState({}); const [envioPend, setEnvioPend] = useState(null);
     const [cerrando, setCerrando] = useState(false);
     const [devolviendo, setDevolviendo] = useState(false); const [devMot, setDevMot] = useState(""); const [devTipo, setDevTipo] = useState(""); const [devuelta, setDevuelta] = useState(null);
     const [verFicha, setVerFicha] = useState(false); const [bitKey, setBitKey] = useState(0); const [alta, setAlta] = useState("");
@@ -313,7 +375,6 @@
       if (a.data) {
         const x = a.data, v = x.vehiculo || {};
         setD({ tipo: x.tipo, fabricante: x.fabricante || "", descripcion: x.descripcion || "", reclamacion_no: x.reclamacion_no || "", concesionario: x.concesionario || "", cita_at: toLocalInput(x.cita_at), notas: x.notas || "", modelo: v.modelo || "", matricula: v.matricula || "", bastidor: v.bastidor || "" });
-        setCodTmp(x.reclamacion_no || "");
       }
       const paths = (c.data || []).map((f) => f.path).filter((p) => !urls[p]);
       if (paths.length) { const s = await sb().storage.from("garantias").createSignedUrls(paths, 3600); const m = { ...urls }; (s.data || []).forEach((y) => { if (y.signedUrl) m[y.path] = y.signedUrl; }); setUrls(m); }
@@ -331,10 +392,13 @@
     };
     const paso = async (x) => {
       if (x.envio) { setEnvioPend(x); return; } // pide agencia, nº de seguimiento y dirección
-      if ((x.cita || x.codigo) && (!pend || pend.to !== x.to)) { setPend(x); setCitaTmp(d.cita_at || ""); return; }
+      if ((x.cita || x.codigo) && (!pend || pend.to !== x.to)) { setPend(x); setCitaTmp(d.cita_at || ""); setCodTmp({}); return; }
       const patch = { estado: x.to, ...(x.set || {}) };
       if (x.cita) { if (!citaTmp) { setMsg("Pon la fecha y hora de la cita."); return; } patch.cita_at = fromLocalInput(citaTmp); }
-      if (x.codigo && codTmp.trim()) { const nl = [...new Set([...numsGestion(g), codTmp.trim()])]; patch.reclamaciones = nl; patch.reclamacion_no = nl[0]; }
+      if (x.codigo) { let gs = gestionesDe(g);
+        Object.keys(codTmp).forEach((e) => { const v = String(codTmp[e] || "").trim(); if (!v) return; const i = gs.findIndex((y) => sinTilde(y.empresa) === sinTilde(e));
+          if (i >= 0) gs[i] = { ...gs[i], nums: [...new Set([...gs[i].nums, v])] }; else gs.push({ empresa: e, nums: [v] }); });
+        if (Object.values(codTmp).some((v) => String(v || "").trim())) Object.assign(patch, patchGestiones(gs)); }
       if (await upd(patch)) { if (x.propia) await anotar("nota", "Garantía cubierta por AC·LLAR: no se tramita con el fabricante."); if (x.cita && mecTmp && ponerMecanico) { await ponerMecanico({ garantia_id: g.id }, mecTmp); await cargar(); } setPend(null); setMecTmp(null); }
     };
     // Abre WhatsApp o el correo con el mensaje, lo anota en la bitácora y avanza el estado
@@ -346,12 +410,15 @@
       else setMsg("Mensaje abierto y anotado en la bitácora.");
     };
     const problemas = ls.filter((l) => l.tipo === "problema" && !l.anulada);
-    const sinCob = problemas.filter((p) => !p.cobertura).length;
-    const noCubre = problemas.filter((p) => p.cobertura === "no_cubre");
+    const sinResp = problemas.filter((p) => !p.responde).length;
+    const noCubre = problemas.filter((p) => p.responde === "no_cubre");
+    const empresas = empresasDe(g, problemas), empresasProb = empresas.filter((e) => problemas.some((p) => empresaDe(p, g) === e));
+    const decidido = problemas.length > 0 && !sinResp;
+    const faltaNum = s.f >= 2 && !s.fin ? empresasProb.filter((e) => !numsDe(g, e).length) : [];
     const botonesMsg = (tipo) => {
       const pares = [["wa", "💬 WhatsApp"], ["email", "✉ Email"]];
       if (tipo === "pedir") return pares.map(([c, l]) => h("button", { key: c, "data-g-msg": "pedir-" + c, disabled: trab, onClick: () => enviar(c, MSG.pedir(g), `Garantía ${g.numero} · fotos y explicación`, "pedi", "Le pedí fotos y explicación", g.estado === "consulta" ? { estado: "esperando_info", info_pedida_at: NOW } : { info_pedida_at: NOW }), style: btn(T, c === "wa" ? "wa" : undefined) }, `${l}: pedir fotos y explicación`));
-      if (tipo === "cobertura") return pares.map(([c, l]) => h("button", { key: c, "data-g-msg": "cob-" + c, disabled: trab || !problemas.length || sinCob > 0, onClick: () => enviar(c, MSG.cobertura(g, ls), `Garantía ${g.numero} · qué cubre`, "respondi", "Le informé de qué cubre la garantía", { cliente_informado_at: NOW }), style: btn(T, c === "wa" ? "wa" : undefined) }, `${l}: informar qué cubre y qué no`));
+      if (tipo === "cobertura") return pares.map(([c, l]) => h("button", { key: c, "data-g-msg": "cob-" + c, disabled: trab || !problemas.length || sinResp > 0, onClick: () => enviar(c, MSG.cobertura(g, ls), `Garantía ${g.numero} · qué cubre`, "respondi", "Le informé de qué cubre la garantía", { cliente_informado_at: NOW }), style: btn(T, c === "wa" ? "wa" : undefined) }, `${l}: informar qué cubre y qué no`));
       if (tipo === "cita") return g.cita_at ? pares.map(([c, l]) => h("button", { key: c, disabled: trab, onClick: () => enviar(c, MSG.cita(g), `Cita en el taller · ${g.numero}`, "respondi", "Le confirmé la cita"), style: btn(T, c === "wa" ? "wa" : undefined) }, `${l}: enviar la cita`)) : null;
       if (tipo === "telefono") return h("button", { key: "tel", disabled: trab, onClick: async () => { await anotar("respondi", "Le informé por teléfono de qué cubre la garantía y qué no."); await upd({ cliente_informado_at: NOW }, "Anotado en la bitácora."); }, style: btn(T, "s") }, "Se lo dije por teléfono");
       if (tipo === "recoger") return pares.map(([c, l]) => h("button", { key: c, disabled: trab, onClick: () => enviar(c, MSG.recoger(g), `Tu vehículo está listo · ${g.numero}`, "respondi", "Le avisé para recoger", { estado: "avisado" }), style: btn(T, c === "wa" ? "wa" : undefined) }, `${l}: avisar para recoger`));
@@ -395,7 +462,6 @@
       await upd({ presupuesto_caso_id: ins.data.id }, "Caso de presupuesto creado en Casos.");
       await anotar("nota", `Creado caso de presupuesto en Casos por lo que no cubre la garantía.`);
     };
-    const resumen = () => abrirResumen(g, ls, fotos, urls, t);
     const cerrarSin = async (modo, mot, nota) => {
       const txt = `${mot}: ${nota}`;
       if (await upd({ estado: modo === "descartar" ? "descartada" : "cerrada", motivo_cierre: txt, recordar_at: null }, modo === "descartar" ? "Expediente descartado." : "Expediente cerrado.")) {
@@ -425,17 +491,20 @@
         setDevolviendo(false); setDevMot(""); setDevuelta(casoId);
       } catch (e) { setTrab(false); setMsg("No se pudo devolver: " + (e.message || e)); }
     };
-    const sig = s.sig.filter(pasoVisible(g));
+    const sig = s.sig.filter(pasoVisible(g)).filter((x) => !(g.estado === "analisis" && ((x.codigo && decidido && !empresas.length) || (x.propia && empresas.length))))
+      .map((x) => (x.codigo ? { ...x, l: `Tramitada con ${empresasProb.join(" y ") || "el fabricante"}` } : x.propia ? { ...x, l: "Responde AC·LLAR (sin fabricante ni otra empresa): dar cita" } : x));
     const lblFase = (i) => { const done = s.fin || (s.f != null && i < s.f), cur = i === s.f; return h("div", { key: i, style: { borderRadius: "6px", padding: "6px 2px", background: cur ? T.rust : done ? CH.verde.bg : T.bgAlt, color: cur ? "#fff" : done ? CH.verde.fg : T.inkSoft } }, FASES[i]); };
 
     return h(Drawer, { T, onClose, width: 900, label: "Expediente de garantía" },
       h("div", { style: { background: T.surface, padding: "18px 22px", borderBottom: `1px solid ${T.border}`, display: "flex", flexDirection: "column", gap: "6px" } },
         h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
-          h("span", { style: { fontSize: "12px", color: T.inkSoft, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".06em" } }, `${chasis ? "Gestión de chasis" : "Garantía"} · ${g.fabricante || "sin fabricante"} · ${esCli(g) ? (cli && cli.tipo_cliente === "propio" ? "Cliente propio" : cli && cli.tipo_cliente === "externo" ? "Cliente externo" : "Cliente") : "Vehículo de alquiler"}`),
-          h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, h("button", { "data-g-resumen": "1", onClick: resumen, style: btn(T) }, "Resumen para el fabricante"), h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×"))),
+          h("span", { style: { fontSize: "12px", color: T.inkSoft, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".06em" } }, `Garantía · ${g.fabricante || "sin fabricante"} · ${esCli(g) ? (cli && cli.tipo_cliente === "propio" ? "Cliente propio" : cli && cli.tipo_cliente === "externo" ? "Cliente externo" : "Cliente") : "Vehículo de alquiler"}`),
+          h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, (empresasProb.length ? empresasProb : [null]).map((e) => h("button", { key: e || "-", "data-g-resumen": e || "1", onClick: () => abrirResumen(g, ls, fotos, urls, t, e), style: btn(T) }, e ? `Resumen para ${e}` : "Resumen del expediente")), h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×"))),
         h("div", { style: { fontFamily: F.display, fontSize: "24px", fontWeight: 800 } }, h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, g.numero), " · ", vehLinea(g.vehiculo)),
         h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px", color: T.inkSoft } },
-          numsGestion(g).length ? h(NumsGestion, { T, g, upd, trab, chasis }) : g.resultado === "propia" ? h(Chip, { c: "verde" }, "Garantía de AC·LLAR · sin fabricante") : !chasis && s.f >= 2 && !s.fin ? h(Chip, { c: "rojo" }, "Falta el nº de gestión del fabricante") : null,
+          gestionesDe(g).map((x) => h(Chip, { key: x.empresa, c: "violeta" }, `${x.empresa} · `, h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, x.nums.join(", ")))),
+          faltaNum.map((e) => h(Chip, { key: "f" + e, c: "rojo" }, `Falta el nº de gestión de ${e}`)),
+          decidido && !empresas.length && problemas.some((p) => p.responde === "nosotros") ? h(Chip, { c: "azul" }, "Responde AC·LLAR · sin nº de gestión") : null,
           g.vehiculo && g.vehiculo.bastidor ? h("span", null, "Bastidor ", h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, g.vehiculo.bastidor)) : null,
           h("span", null, `Entrada ${fFecha(g.fecha_entrada || g.created_at)}`), g.cita_at ? h("span", null, `· Cita ${fLarga(g.cita_at)}`) : null),
         g.cita_at && MecanicoCita ? h(MecanicoCita, { T, filtro: { garantia_id: g.id }, citaAt: g.cita_at }) : null,
@@ -449,26 +518,27 @@
             h("div", { style: { fontSize: "12px", color: T.inkSoft, fontWeight: 700 } }, "Siguiente paso"),
             esCli(g) && ["consulta", "esperando_info"].includes(g.estado) ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, botonesMsg("pedir")) : null,
             esCli(g) && g.estado === "analisis" ? h(React.Fragment, null,
-              !problemas.length ? h("div", { style: { fontSize: "12.5px", color: T.warn } }, "Añade abajo los problemas y marca en cada uno si cubre la garantía.")
-                : sinCob ? h("div", { style: { fontSize: "12.5px", color: T.warn } }, `Falta marcar la cobertura de ${sinCob} problema${sinCob > 1 ? "s" : ""}.`) : null,
+              !problemas.length ? h("div", { style: { fontSize: "12.5px", color: T.warn } }, "Saca abajo los problemas de la descripción y marca en cada uno quién responde.")
+                : sinResp ? h("div", { style: { fontSize: "12.5px", color: T.warn } }, `Falta decidir quién responde en ${sinResp} problema${sinResp > 1 ? "s" : ""}.`) : null,
               g.cliente_informado_at ? h("div", { style: { fontSize: "12.5px", color: T.ok } }, `✓ Cliente informado el ${fLarga(g.cliente_informado_at)}`) : null,
               h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } }, botonesMsg("cobertura"), botonesMsg("telefono"))) : null,
             esCli(g) && g.estado === "cita_asignada" ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, botonesMsg("cita")) : null,
             g.estado === "cita_asignada" && t.pendFab ? h("div", { style: { fontSize: "12.5px", color: T.warn } }, `Antes de la cita marca como recibidas las piezas del fabricante (faltan ${t.pendFab}).`) : null,
             sig.map((x, i) => h("button", { key: i, "data-g-paso": x.to, disabled: trab, onClick: () => paso(x), style: { ...btn(T, i === 0 && !(esCli(g) && ["consulta", "esperando_info"].includes(g.estado)) ? "p" : undefined), textAlign: "left" } }, "→ " + x.l)),
             pend ? h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", background: T.bg, borderRadius: "10px", padding: "10px", flexWrap: "wrap" } },
-              pend.codigo ? h(Field, { T, label: "Nº de gestión que da el fabricante", style: { flex: 1 } }, h("input", { "data-g-codigo": "1", value: codTmp, onChange: (e) => setCodTmp(e.target.value), placeholder: "p. ej. RT-2026-0554", style: { ...I, fontFamily: "'JetBrains Mono', monospace" } })) : null,
+              pend.codigo ? (empresasProb.length ? empresasProb : [fabDe(g)]).map((e) => h(Field, { key: e, T, label: `Nº de gestión de ${e}`, style: { flex: 1, minWidth: "200px" } },
+                h("input", { "data-g-codigo": e, value: codTmp[e] || "", onChange: (ev) => { const v = ev.target.value; setCodTmp((x) => ({ ...x, [e]: v })); }, placeholder: numsDe(g, e).length ? `ya tiene ${numsDe(g, e).join(", ")}` : "p. ej. web0151292", style: { ...I, fontFamily: "'JetBrains Mono', monospace" } }))) : null,
               pend.cita && ElegirMecanico ? h("div", { style: { flexBasis: "100%" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Mecánico"), h(ElegirMecanico, { T, value: mecTmp, onChange: setMecTmp, compacto: true })) : null,
               pend.cita ? h(Field, { T, label: "Fecha y hora de la cita", style: { flex: 1 } }, h("input", { type: "datetime-local", "data-g-cita": "1", value: citaTmp, onChange: (e) => setCitaTmp(e.target.value), style: I })) : null,
               pend.cita && darCitaCal ? h("button", { "data-g-cal": "1", onClick: () => { setPend(null); darCitaCal({ garantia_id: g.id }, g.cita_at); }, style: btn(T, "s") }, "📅 Elegir hueco en el calendario") : null,
-              h("button", { "data-g-confirmar": "1", disabled: trab || (pend.cita && !citaTmp), onClick: () => paso(pend), style: btn(T, "p") }, pend.codigo && !codTmp.trim() ? "Confirmar sin nº (lo pongo luego)" : "Confirmar"), h("button", { onClick: () => setPend(null), style: btn(T) }, "Cancelar")) : null,
+              h("button", { "data-g-confirmar": "1", disabled: trab || (pend.cita && !citaTmp), onClick: () => paso(pend), style: btn(T, "p") }, pend.codigo && !Object.values(codTmp).some((v) => String(v || "").trim()) ? "Confirmar sin nº (lo pongo luego)" : "Confirmar"), h("button", { onClick: () => setPend(null), style: btn(T) }, "Cancelar")) : null,
             envioPend ? h(EnvioBox, { T, cliente: cli, inicial: envioPend.editar ? g : null, guardando: trab, onCancel: () => setEnvioPend(null),
               onConfirm: async (datos) => { const p = envioPend.editar ? { ...datos, enviado_at: g.enviado_at || datos.enviado_at } : { estado: envioPend.to, ...(envioPend.set || {}), ...datos };
                 if (await upd(p, envioPend.editar ? "Datos del envío corregidos." : "Marcada como enviada. Avisa al cliente con los botones de abajo.")) setEnvioPend(null); } }) : null,
             g.estado === "envio_pendiente" ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "El cliente la instala él: cuando llegue la pieza, márcala como enviada.") : null,
             ["enviada", "cerrada"].includes(g.estado) && g.enviado_at && !envioPend ? h(EnvioInfo, { T, x: g, cliente: cli, que: `la pieza de tu ${vehCorto(g.vehiculo)} (garantía ${g.numero})`,
               onAnotar: async (texto) => { await anotar("respondi", texto); await cargar(); }, onEditar: g.estado === "enviada" ? () => setEnvioPend({ editar: true }) : null }) : null,
-            pend && pend.codigo ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "El seguimiento de la tramitación se lleva en la web del fabricante. Aquí solo queda la fecha y su nº de gestión.") : null,
+            pend && pend.codigo ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "El seguimiento de la tramitación se lleva en la web de cada empresa. Aquí solo queda la fecha y su nº de gestión.") : null,
             pend && pend.cita ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Pon una fecha en la que sepas que las piezas ya habrán llegado.") : null,
             cerrando ? h(CierreBox, { T, que: "expediente", guardando: trab, onConfirm: cerrarSin, onCancel: () => setCerrando(false) })
               : devolviendo ? h("div", { "data-g-devolver-box": "1", style: { display: "flex", flexDirection: "column", gap: "8px", background: T.bg, border: `1px solid ${T.border}`, borderRadius: "10px", padding: "12px", marginTop: "4px" } },
@@ -505,7 +575,10 @@
 
         // ---- problemas
         !chasis ? h(Box, { T }, h(Lbl, { T }, `Problemas (${problemas.length})`),
-          h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px", marginBottom: "8px" } }, "Cada problema con sus horas de resolución y la pieza que necesita."),
+          h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px", marginBottom: "8px" } }, "En cada problema: quién responde, las horas (y el mecánico) y las piezas usadas."),
+          g.descripcion ? h(SepararProblemas, { T, g, problemas, trab, abiertoIni: !problemas.length && !s.fin, onAdd: async (rows) => {
+            setTrab(true); const { error } = await sb().from("garantia_lineas").insert(rows.map((x, i) => ({ garantia_id: g.id, orden: ls.length + i, tipo: "problema", descripcion: x.t, responde: x.responde || null, empresa: x.responde === "empresa" ? x.empresa || null : null })));
+            setTrab(false); if (error) { setMsg("No se pudieron añadir: " + error.message); return false; } setMsg(`${rows.length} problema${rows.length > 1 ? "s" : ""} añadido${rows.length > 1 ? "s" : ""}.`); await cargar(); onChanged && onChanged(); return true; } }) : null,
           problemas.map((p, i) => h(Problema, { key: p.id, T, n: i + 1, p, g, ls, trab, addLinea, updLinea })),
           ls.some((l) => l.tipo === "problema" && l.anulada) ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" } }, "Anulados:",
             ls.filter((l) => l.tipo === "problema" && l.anulada).map((l) => h("button", { key: l.id, onClick: () => updLinea(l.id, { anulada: false }), title: "Reactivar", style: { ...btn(T, "s"), textDecoration: "line-through", color: T.inkSoft } }, l.descripcion || "(sin descripción)"))) : null,
@@ -515,8 +588,22 @@
             h("button", { "data-g-add-prob": "1", disabled: trab || !nuevoProb.trim(), onClick: async () => { if (await addLinea({ tipo: "problema", descripcion: nuevoProb.trim(), horas: num(nuevoH) })) { setNuevoProb(""); setNuevoH(""); } }, style: btn(T, "p") }, "Añadir problema")),
           problemas.length ? h("div", { style: { display: "flex", gap: "22px", flexWrap: "wrap", marginTop: "12px", paddingTop: "10px", borderTop: `1px solid ${T.border}`, fontSize: "13.5px" } },
             h("span", null, "Total horas: ", h("b", null, fmtH(t.horas))),
+            ...["nosotros", ...empresas].map((k) => { const ps = problemas.filter((p) => (k === "nosotros" ? p.responde === "nosotros" : empresaDe(p, g) === k)); const hh = ps.reduce((a, p) => a + Number(p.horas || 0), 0);
+              return ps.length && hh ? h("span", { key: k, style: { color: T.inkSoft } }, `${k === "nosotros" ? "AC·LLAR" : k}: `, h("b", null, fmtH(hh))) : null; }),
             h("span", null, "Piezas: ", h("b", null, t.piezas)),
             t.lineasPieza ? h("span", null, "Recibidas: ", h("b", { style: { color: t.pendFab ? CH.ambar.fg : CH.verde.fg } }, `${t.lineasPieza - t.pendFab}/${t.lineasPieza}`)) : null) : null) : null,
+
+        // ---- quién responde y nº de gestión por empresa
+        esCli(g) || problemas.length ? h(Box, { T }, h("div", { "data-g-gestion": "1" }, h(Lbl, { T }, "Quién responde y nº de gestión"),
+          !problemas.length ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Se rellena al marcar en cada problema quién responde.") : null,
+          sinResp ? h("div", { style: { fontSize: "12.5px", color: T.warn, marginBottom: "6px" } }, `Falta decidir quién responde en ${sinResp} problema${sinResp > 1 ? "s" : ""}.`) : null,
+          problemas.some((p) => p.responde === "nosotros") ? h("div", { "data-g-resp": "nosotros", style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", padding: "6px 0", borderTop: `1px solid ${T.border}` } },
+            h(Chip, { c: RESP_C.nosotros }, "AC·LLAR"), h("span", { style: { fontSize: "13px" } }, `${problemas.filter((p) => p.responde === "nosotros").length} problema(s) · sin nº de gestión`)) : null,
+          empresas.map((e) => { const ps = problemas.filter((p) => empresaDe(p, g) === e);
+            return h("div", { key: e, "data-g-resp": e, style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", padding: "6px 0", borderTop: `1px solid ${T.border}` } },
+              h(Chip, { c: sinTilde(e) === sinTilde(fabDe(g)) ? RESP_C.fabricante : RESP_C.empresa }, e), h("span", { style: { fontSize: "13px" } }, ps.length ? `${ps.length} problema(s)` : "sin problemas marcados"),
+              h(NumsGestion, { T, g, upd, trab, siempre: true, empresa: e })); }),
+          noCubre.length ? h("div", { "data-g-resp": "no_cubre", style: { display: "flex", gap: "8px", alignItems: "center", padding: "6px 0", borderTop: `1px solid ${T.border}` } }, h(Chip, { c: RESP_C.no_cubre }, "No cubre"), h("span", { style: { fontSize: "13px" } }, `${noCubre.length} problema(s) · paga el cliente (ver abajo)`)) : null)) : null,
 
         // ---- lo que no cubre
         esCli(g) && !chasis && (noCubre.length || g.estado === "rechazada" || g.presupuesto_caso_id) ? h(Box, { T, tone: "rojo" }, h(Lbl, { T }, "Lo que no cubre la garantía"),
@@ -528,9 +615,7 @@
         // ---- datos
         h(Box, { T }, h(Lbl, { T }, chasis ? "Gestión con el concesionario" : "Datos del expediente"),
           h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
-            h("div", { style: { gridColumn: "1 / -1" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Tipo"), h(Seg, { T, opts: [["garantia", "Garantía (vivienda)"], ["chasis", "Gestión de chasis"]], value: d.tipo, onChange: (v) => setD((x) => ({ ...x, tipo: v, fabricante: v === "chasis" ? "Ford" : "Benimar" })) })),
-            h(Field, { T, label: "Fabricante" }, h("select", { value: d.fabricante, onChange: (e) => setD((x) => ({ ...x, fabricante: e.target.value })), style: I }, h("option", { value: "" }, "—"), (d.tipo === "chasis" ? FAB_CHASIS : FAB_GARANTIA).map(([k, l]) => h("option", { key: k, value: k }, l)))),
-            h("div", { style: { gridColumn: "1 / -1" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, chasis ? "Nºs de expediente / referencia" : "Nºs de gestión del fabricante (puede haber varios)"), h(NumsGestion, { T, g, upd, trab, chasis, siempre: true })),
+            h(Field, { T, label: "Fabricante de la autocaravana" }, h("select", { value: d.fabricante, onChange: (e) => setD((x) => ({ ...x, fabricante: e.target.value })), style: I }, h("option", { value: "" }, "—"), FAB_GARANTIA.map(([k, l]) => h("option", { key: k, value: k }, l)))),
             chasis ? h(Field, { T, label: "Concesionario / taller oficial" }, h("input", { value: d.concesionario, onChange: (e) => setD((x) => ({ ...x, concesionario: e.target.value })), style: I })) : null,
             h(Field, { T, label: "Cita" }, h("input", { type: "datetime-local", value: d.cita_at || "", onChange: (e) => setD((x) => ({ ...x, cita_at: e.target.value })), style: I }),
               verCal && g.cita_at ? h("button", { type: "button", "data-g-vercal": "1", onClick: () => verCal(g.cita_at), style: { ...btn(T, "s"), fontSize: "12px", padding: "3px 9px", marginTop: "5px" } }, "📅 Ver en el calendario") : null),
@@ -539,12 +624,12 @@
             h(Field, { T, label: "Bastidor", style: { gridColumn: "1 / -1" } }, h("input", { value: d.bastidor, onChange: (e) => setD((x) => ({ ...x, bastidor: e.target.value })), style: { ...I, fontFamily: "'JetBrains Mono', monospace" } })),
             h(Field, { T, label: chasis ? "Qué hay que gestionar" : "Descripción general (lo que cuenta el cliente)", style: { gridColumn: "1 / -1" } }, h("textarea", { rows: 3, value: d.descripcion, onChange: (e) => setD((x) => ({ ...x, descripcion: e.target.value })), style: { ...I, resize: "vertical" } })),
             h(Field, { T, label: "Notas internas", style: { gridColumn: "1 / -1" } }, h("textarea", { rows: 2, value: d.notas, onChange: (e) => setD((x) => ({ ...x, notas: e.target.value })), style: { ...I, resize: "vertical" } }))),
-          d.tipo !== g.tipo ? h("div", { style: { fontSize: "12px", color: T.warn, marginTop: "6px" } }, "Al guardar el cambio de tipo, el expediente vuelve al primer paso de su recorrido.") : null,
           h("button", { "data-g-guardar": "1", onClick: guardarDatos, disabled: trab, style: { ...btn(T, "p"), marginTop: "10px" } }, "Guardar datos")),
 
         h(Box, { T }, h(Lbl, { T }, "Cambios automáticos · estados, horas, piezas y fotos"),
           h("ol", { style: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "9px", fontSize: "13px" } },
             ev.map((e) => h("li", { key: e.id, style: { display: "grid", gridTemplateColumns: "84px 1fr", gap: "8px" } }, h("span", { style: { color: T.inkSoft } }, fFechaHora(e.at)), h("span", null, h("b", null, quien(e.autor)), " · ", textoEventoG(e))))))),
+      h("datalist", { id: "acllar-empresas-garantia" }, EMPRESAS.map((e) => h("option", { key: e, value: e }))),
       verFicha && g.cliente_id ? h(FichaCliente, { T, F, id: g.cliente_id, onClose: () => setVerFicha(false), onChanged: cargar }) : null,
       verFoto ? h(VisorFotos, { T, lista: fotos.filter((f) => !f.linea_id), actual: verFoto, onCambiar: setVerFoto, onClose: () => setVerFoto(null), urlDe: (f) => urls[f.path],
         pie: (f) => `${(ETIQUETAS.find((x) => x[0] === f.etiqueta) || ["", "Foto"])[1]} · ${fLarga(f.created_at)} · ${quien(f.created_by)}`,
@@ -573,43 +658,96 @@
         style: { ...inp(T), width: "64px", padding: "5px 7px", fontSize: "13px", textAlign: "right", fontWeight: 700 } }), "h");
   }
 
+  // Campo de texto que se guarda al salir de él
+  function TextoCampo({ T, valor, onSave, placeholder, lista, style, ...rest }) {
+    const [v, setV] = useState(valor || "");
+    useEffect(() => { setV(valor || ""); }, [valor]);
+    return h("input", { ...rest, value: v, list: lista, placeholder, onChange: (e) => setV(e.target.value), onBlur: () => { if (v.trim() !== String(valor || "").trim()) onSave(v.trim() || null); }, onKeyDown: (e) => { if (e.key === "Enter") e.target.blur(); }, style: { ...inp(T), padding: "5px 8px", fontSize: "13px", ...(style || {}) } });
+  }
+  const BotonesResp = ({ T, g, value, onChange, pequeno }) => h("span", { style: { display: "inline-flex", gap: "5px", flexWrap: "wrap" } },
+    respOpts(g).map(([k, l]) => { const on = value === k, c = CH[RESP_C[k]];
+      return h("button", { key: k, type: "button", "data-resp": k, onClick: () => onChange(on ? null : k), style: { ...btn(T, "s"), padding: pequeno ? "2px 8px" : undefined, fontSize: pequeno ? "12px" : undefined, background: on ? c.bg : T.surface, borderColor: on ? c.bd : T.borderHi, color: on ? c.fg : T.ink, fontWeight: on ? 800 : 600 } }, l); }));
+
   function Problema({ T, n, p, g, ls, trab, addLinea, updLinea }) {
     const pz = ls.filter((l) => l.problema_id === p.id && l.tipo === "pieza");
     const tr = ls.filter((l) => l.problema_id === p.id && l.tipo === "trabajo" && !l.anulada); // expedientes antiguos
-    const [np, setNp] = useState({ referencia: "", descripcion: "", cantidad: "1" });
+    const origenDef = p.responde === "nosotros" || p.responde === "no_cubre" ? "stock" : "fabricante";
+    const [np, setNp] = useState({ referencia: "", descripcion: "", cantidad: "1", origen: "" });
     const I = { ...inp(T), padding: "7px 9px", fontSize: "13px" };
     const td = { padding: "6px 6px", borderBottom: `1px solid ${T.border}`, fontSize: "13px", verticalAlign: "middle" };
-    return h("div", { "data-g-problema": n, style: { border: `1px solid ${p.cobertura ? CH[COB_C[p.cobertura]].bd : T.border}`, borderRadius: "12px", padding: "12px", marginBottom: "10px", background: T.bg } },
+    const resp = empresaDe(p, g);
+    const origenTxt = (o) => (o === "fabricante" ? `La manda ${resp || "quien responde"}` : ORIGEN_L[o] || "—");
+    const lbl = { fontSize: "12px", fontWeight: 800, color: T.inkSoft };
+    return h("div", { "data-g-problema": n, style: { border: `1px solid ${p.responde ? CH[RESP_C[p.responde]].bd : T.border}`, borderRadius: "12px", padding: "12px", marginBottom: "10px", background: T.bg } },
       h("div", { style: { display: "flex", justifyContent: "space-between", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
         h("b", null, `${n}. ${p.descripcion || "(sin descripción)"}`),
-        h("span", { style: { display: "flex", gap: "8px", alignItems: "center" } }, h(HorasCampo, { T, valor: p.horas, onSave: (v) => updLinea(p.id, { horas: v }) }),
-          h("button", { onClick: () => { if (window.confirm("¿Anular este problema? Sus piezas dejarán de contar en el expediente (se puede reactivar).")) updLinea(p.id, { anulada: true }); }, title: "Anular este problema (queda en el historial)", style: { ...btn(T, "s"), color: T.inkSoft } }, "Anular"))),
+        h("button", { onClick: () => { if (window.confirm("¿Anular este problema? Sus piezas dejarán de contar en el expediente (se puede reactivar).")) updLinea(p.id, { anulada: true }); }, title: "Anular este problema (queda en el historial)", style: { ...btn(T, "s"), color: T.inkSoft } }, "Anular")),
       tr.length ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "4px" } }, "Anotado antes: " + tr.map((l) => `${l.descripcion} (${fmtH(l.horas)})`).join(" · ")) : null,
-      g.tipo !== "chasis" ? h("div", { "data-g-cob": n, style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", marginTop: "8px" } }, h("span", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "¿Lo cubre la garantía?"),
-        COBERTURA.map(([k, l]) => h("button", { key: k, type: "button", "data-cob": k, onClick: () => updLinea(p.id, { cobertura: p.cobertura === k ? null : k }), style: { ...btn(T, "s"), background: p.cobertura === k ? CH[COB_C[k]].bg : T.surface, borderColor: p.cobertura === k ? CH[COB_C[k]].bd : T.borderHi, color: p.cobertura === k ? CH[COB_C[k]].fg : T.ink, fontWeight: p.cobertura === k ? 800 : 600 } }, l))) : null,
+      h("div", { "data-g-cob": n, style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", marginTop: "8px" } }, h("span", { style: lbl }, "¿Quién responde?"),
+        h(BotonesResp, { T, g, value: p.responde, onChange: (v) => updLinea(p.id, { responde: v, empresa: v === "empresa" ? p.empresa || detectarEmpresa(p.descripcion) : null }) }),
+        p.responde === "empresa" ? h(TextoCampo, { T, "data-g-empresa": n, valor: p.empresa, lista: "acllar-empresas-garantia", placeholder: "¿Qué empresa? (Thetford, Truma…)", onSave: (v) => updLinea(p.id, { empresa: v }), style: { width: "210px" } }) : null),
+      h("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginTop: "8px" } }, h("span", { style: lbl }, "Horas"),
+        h(HorasCampo, { T, valor: p.horas, onSave: (v) => updLinea(p.id, { horas: v }) }),
+        ElegirMecanico ? h(ElegirMecanico, { T, value: p.mecanico || null, onChange: (m) => updLinea(p.id, { mecanico: m || null }), compacto: true }) : null),
       pz.length ? h("table", { style: { width: "100%", borderCollapse: "collapse", marginTop: "8px" } }, h("tbody", null, pz.map((l) => h("tr", { key: l.id, style: { opacity: l.anulada ? 0.45 : 1, textDecoration: l.anulada ? "line-through" : "none" } },
-        h("td", { style: { ...td, fontFamily: "'JetBrains Mono', monospace", fontSize: "12px", width: "120px" } }, l.referencia || "—"), h("td", { style: td }, l.descripcion), h("td", { style: { ...td, fontWeight: 700, width: "50px" } }, `× ${Number(l.cantidad || 1)}`),
-        h("td", { style: { ...td, width: "150px" } }, h("label", { style: { display: "flex", gap: "5px", alignItems: "center", whiteSpace: "nowrap" } }, h("input", { type: "checkbox", checked: !!l.repuesto_recibido_at, disabled: l.anulada, onChange: (e) => updLinea(l.id, { repuesto_recibido_at: e.target.checked ? new Date().toISOString() : null }) }),
+        h("td", { style: { ...td, fontFamily: "'JetBrains Mono', monospace", fontSize: "12px", width: "110px" } }, l.referencia || "—"), h("td", { style: td }, l.descripcion), h("td", { style: { ...td, fontWeight: 700, width: "50px" } }, `× ${Number(l.cantidad || 1)}`),
+        h("td", { style: { ...td, width: "150px" } }, h("select", { "aria-label": "Origen de la pieza", value: l.origen_pieza || "fabricante", disabled: l.anulada, onChange: (e) => updLinea(l.id, { origen_pieza: e.target.value }), style: { ...inp(T), padding: "3px 6px", fontSize: "12px" } },
+          ["stock", "fabricante", "pedida"].map((o) => h("option", { key: o, value: o }, origenTxt(o))))),
+        h("td", { style: { ...td, width: "130px" } }, l.origen_pieza === "stock" ? h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "—") : h("label", { style: { display: "flex", gap: "5px", alignItems: "center", whiteSpace: "nowrap" } }, h("input", { type: "checkbox", checked: !!l.repuesto_recibido_at, disabled: l.anulada, onChange: (e) => updLinea(l.id, { repuesto_recibido_at: e.target.checked ? new Date().toISOString() : null }) }),
           l.repuesto_recibido_at ? `Recibida ${fFecha(l.repuesto_recibido_at)}` : "Recibida")),
         h("td", { style: { ...td, textAlign: "right", width: "80px" } }, h("button", { onClick: () => updLinea(l.id, { anulada: !l.anulada }), style: { ...btn(T, "s"), fontSize: "11.5px" } }, l.anulada ? "Reactivar" : "Anular")))))) : null,
-      h("div", { style: { display: "grid", gridTemplateColumns: "1fr 2fr .5fr auto", gap: "6px", marginTop: "8px" } },
+      h("div", { style: { display: "grid", gridTemplateColumns: "1fr 2fr .5fr 1.3fr auto", gap: "6px", marginTop: "8px" } },
         h("input", { value: np.referencia, onChange: (e) => setNp((x) => ({ ...x, referencia: e.target.value })), placeholder: "Referencia", "aria-label": "Referencia", style: I }),
-        h("input", { value: np.descripcion, onChange: (e) => setNp((x) => ({ ...x, descripcion: e.target.value })), placeholder: "Pieza necesaria", "aria-label": "Pieza", style: I }),
+        h("input", { value: np.descripcion, onChange: (e) => setNp((x) => ({ ...x, descripcion: e.target.value })), placeholder: "Pieza usada o necesaria", "aria-label": "Pieza", style: I }),
         h("input", { value: np.cantidad, onChange: (e) => setNp((x) => ({ ...x, cantidad: e.target.value })), inputMode: "decimal", "aria-label": "Cantidad", style: I }),
-        h("button", { "data-g-add-pieza": n, disabled: trab || !np.descripcion.trim(), onClick: async () => { if (await addLinea({ tipo: "pieza", problema_id: p.id, referencia: np.referencia.trim() || null, descripcion: np.descripcion.trim(), cantidad: num(np.cantidad) || 1, origen_pieza: "fabricante" })) setNp({ referencia: "", descripcion: "", cantidad: "1" }); }, style: btn(T, "s") }, "Añadir pieza")));
+        h("select", { "aria-label": "Origen de la nueva pieza", "data-g-origen-nueva": n, value: np.origen || origenDef, onChange: (e) => setNp((x) => ({ ...x, origen: e.target.value })), style: I }, ["stock", "fabricante", "pedida"].map((o) => h("option", { key: o, value: o }, origenTxt(o)))),
+        h("button", { "data-g-add-pieza": n, disabled: trab || !np.descripcion.trim(), onClick: async () => { if (await addLinea({ tipo: "pieza", problema_id: p.id, referencia: np.referencia.trim() || null, descripcion: np.descripcion.trim(), cantidad: num(np.cantidad) || 1, origen_pieza: np.origen || origenDef })) setNp({ referencia: "", descripcion: "", cantidad: "1", origen: "" }); }, style: btn(T, "s") }, "Añadir pieza")));
+  }
+
+  // Propuesta de problemas sacada de la descripción: se revisa (quitar, unir, corregir, quién responde) y se añaden de una vez
+  function SepararProblemas({ T, g, problemas, trab, abiertoIni, onAdd }) {
+    const [abierto, setAbierto] = useState(!!abiertoIni); const [items, setItems] = useState(null);
+    const ya = (t) => { const k = sinTilde(t).replace(/[^a-z0-9]+/g, " ").trim(); return k && problemas.some((p) => { const q = sinTilde(p.descripcion).replace(/[^a-z0-9]+/g, " ").trim(); return q === k || (k.length > 12 && q.includes(k)); }); };
+    const preparar = () => setItems(partirProblemas(g.descripcion, fabDe(g)).map((x) => ({ ...x, ok: !ya(x.t), ya: ya(x.t) })));
+    useEffect(() => { if (abierto) preparar(); }, [abierto, g.descripcion]);
+    if (!abierto) return h("button", { "data-g-separar": "1", onClick: () => setAbierto(true), style: { ...btn(T, "s"), marginBottom: "10px" } }, "✂ Sacar los problemas de la descripción");
+    if (!items) return null;
+    const set = (i, patch) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+    const unir = (i) => setItems((xs) => { const a = xs[i - 1], b = xs[i]; const out = xs.slice(); out.splice(i - 1, 2, { ...a, t: `${a.t.replace(/[.\s]+$/, "")}. ${b.t}`, ok: a.ok || b.ok, responde: a.responde || b.responde, empresa: a.empresa || b.empresa }); return out; });
+    const elegidos = items.filter((x) => x.ok && x.t.trim());
+    const I = { ...inp(T), padding: "5px 8px", fontSize: "13px" };
+    return h("div", { "data-g-propuesta": "1", style: { background: CH.azul.bg, border: `1px solid ${CH.azul.bd}`, borderRadius: "12px", padding: "12px", marginBottom: "12px" } },
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+        h("b", { style: { fontSize: "14px" } }, `Problemas encontrados en la descripción (${items.length})`),
+        h("button", { onClick: () => setAbierto(false), style: { ...btn(T, "s"), padding: "2px 9px" } }, "Cerrar")),
+      h("div", { style: { fontSize: "12px", color: T.inkSoft, margin: "4px 0 8px" } }, "Revisa: quita lo que no sea un problema (notas, fechas…), une los que hablen de lo mismo y marca quién responde. Nada se guarda hasta pulsar «Añadir»."),
+      items.length > 1 ? h("div", { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", marginBottom: "8px", fontSize: "12px" } }, h("span", { style: { fontWeight: 800, color: T.inkSoft } }, "Marcar todos como:"),
+        h(BotonesResp, { T, g, value: null, pequeno: true, onChange: (v) => setItems((xs) => xs.map((x) => (x.ok ? { ...x, responde: v, empresa: v === "empresa" ? x.empresa : x.empresa } : x))) })) : null,
+      items.map((x, i) => h("div", { key: i, "data-g-prop": i, style: { display: "flex", flexDirection: "column", gap: "5px", padding: "8px 0", borderTop: `1px solid ${CH.azul.bd}`, opacity: x.ok ? 1 : 0.55 } },
+        h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-start" } },
+          h("input", { type: "checkbox", "data-g-prop-ok": i, checked: x.ok, onChange: (e) => set(i, { ok: e.target.checked }), style: { marginTop: "8px" }, "aria-label": "Añadir este problema" }),
+          h("textarea", { rows: Math.min(3, Math.ceil(x.t.length / 90)), value: x.t, onChange: (e) => set(i, { t: e.target.value }), style: { ...I, flex: 1, resize: "vertical" } }),
+          i > 0 ? h("button", { "data-g-prop-unir": i, title: "Unir con el de arriba", onClick: () => unir(i), style: { ...btn(T, "s"), padding: "3px 8px", fontSize: "12px", whiteSpace: "nowrap" } }, "⤴ Unir") : null),
+        x.ya ? h("div", { style: { fontSize: "11.5px", color: T.inkSoft, marginLeft: "24px" } }, "Ya está en la lista de problemas.") : null,
+        h("div", { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", marginLeft: "24px" } },
+          h(BotonesResp, { T, g, value: x.responde, pequeno: true, onChange: (v) => set(i, { responde: v, empresa: v === "empresa" ? x.empresa || detectarEmpresa(x.t) : x.empresa }) }),
+          x.responde === "empresa" ? h("input", { value: x.empresa || "", list: "acllar-empresas-garantia", onChange: (e) => set(i, { empresa: e.target.value }), placeholder: "¿Qué empresa?", style: { ...I, width: "170px", padding: "2px 8px" } }) : null))),
+      h("div", { style: { display: "flex", gap: "8px", marginTop: "8px", alignItems: "center" } },
+        h("button", { "data-g-prop-add": "1", disabled: trab || !elegidos.length, onClick: async () => { if (await onAdd(elegidos)) setAbierto(false); }, style: btn(T, "p") }, `Añadir ${elegidos.length} problema${elegidos.length === 1 ? "" : "s"}`),
+        h("button", { onClick: preparar, style: btn(T, "s") }, "Volver a leer la descripción")));
   }
 
   // ---------- resumen imprimible para tramitar en la web del fabricante ----------
-  function abrirResumen(g, ls, fotos, urls, t) {
+  function abrirResumen(g, ls, fotos, urls, t, empresa) {
     const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const v = g.vehiculo || {};
-    const probs = ls.filter((l) => l.tipo === "problema" && !l.anulada && l.cobertura !== "no_cubre");
+    const probs = ls.filter((l) => l.tipo === "problema" && !l.anulada && l.responde !== "no_cubre" && (!empresa || empresaDe(l, g) === empresa));
     const nH = (x) => Number(x || 0).toLocaleString("es-ES");
     const bloque = (p, i) => {
       const hp = Number(p.horas || 0) + ls.filter((l) => l.problema_id === p.id && l.tipo === "trabajo" && !l.anulada).reduce((a, l) => a + Number(l.horas || 0), 0);
       const pz = ls.filter((l) => l.problema_id === p.id && l.tipo === "pieza" && !l.anulada);
       const fs = fotos.filter((f) => f.linea_id === p.id && urls[f.path]);
-      return `<section><h2>${i + 1}. ${esc(p.descripcion)}${p.cobertura === "a_valorar" ? ' <span class="tag">a valorar</span>' : ""} · ${nH(hp)} h</h2>
+      return `<section><h2>${i + 1}. ${esc(p.descripcion)}${!p.responde ? ' <span class="tag">sin decidir</span>' : ""} · ${nH(hp)} h</h2>
         ${pz.length ? `<table><tr><th>Referencia</th><th>Pieza</th><th>Cant.</th></tr>${pz.map((l) => `<tr><td class="m">${esc(l.referencia || "")}</td><td>${esc(l.descripcion)}</td><td>${esc(Number(l.cantidad || 1))}</td></tr>`).join("")}</table>` : ""}
         ${fs.length ? `<div class="fotos">${fs.map((f) => `<figure><img src="${urls[f.path]}"><figcaption>${esc((ETIQUETAS.find((x) => x[0] === f.etiqueta) || ["", ""])[1])}</figcaption></figure>`).join("")}</div>` : ""}</section>`;
     };
@@ -624,20 +762,20 @@
       .fotos{display:flex;flex-wrap:wrap;gap:8px}figure{margin:0;width:31%}figure img{width:100%;border-radius:6px;border:1px solid #E4E9F1}figcaption{font-size:11px;color:#5B6B82}
       section{break-inside:avoid}.bar{margin-bottom:12px}@media print{.bar{display:none}}</style></head><body>
       <div class="bar"><button onclick="print()">Imprimir / guardar PDF</button></div>
-      <h1>${esc(g.numero)} · ${g.tipo === "chasis" ? "Gestión de chasis" : "Reclamación de garantía"} · ${esc(g.fabricante || "")}</h1>
-      <div class="meta"><div><b>Nº de gestión</b> <span class="m">${esc(numsGestion(g).join(" · ") || "—")}</span></div><div><b>Entrada</b> ${esc(fFecha(g.fecha_entrada || g.created_at))}</div>
+      <h1>${esc(g.numero)} · Reclamación de garantía · ${esc(empresa || g.fabricante || "")}</h1>
+      <div class="meta"><div><b>Nº de gestión</b> <span class="m">${esc((empresa ? numsDe(g, empresa) : numsGestion(g)).join(" · ") || "—")}</span></div><div><b>Entrada</b> ${esc(fFecha(g.fecha_entrada || g.created_at))}</div>
       <div><b>Vehículo</b> ${esc(v.modelo || "")}</div><div><b>Matrícula</b> <span class="m">${esc(v.matricula || "")}</span></div>
       <div><b>Bastidor</b> <span class="m">${esc(v.bastidor || "")}</span></div><div><b>${g.origen === "flota" ? "Flota" : "Cliente"}</b> ${esc(g.origen === "flota" ? v.ac || "" : nombreCli(g.cliente))}</div></div>
-      ${g.descripcion ? `<p>${esc(g.descripcion)}</p>` : ""}
+      ${g.descripcion && !empresa ? `<p>${esc(g.descripcion)}</p>` : ""}
       <div class="tot"><div>${esc(nH(hSol))} h<span>horas</span></div><div>${esc(nPz)}<span>piezas</span></div><div>${esc(probs.length)}<span>problemas</span></div></div>
       ${probs.map(bloque).join("")}
       ${gen.length ? `<section><h2>Fotos generales</h2><div class="fotos">${gen.map((f) => `<figure><img src="${urls[f.path]}"><figcaption>${esc((ETIQUETAS.find((x) => x[0] === f.etiqueta) || ["", ""])[1])}</figcaption></figure>`).join("")}</div></section>` : ""}
-      <p style="color:#8B98AB;font-size:11px;margin-top:20px">AC·LLAR · generado ${esc(fFechaHora(new Date().toISOString()))} · no incluye los problemas que no cubre la garantía</p></body></html>`;
+      <p style="color:#8B98AB;font-size:11px;margin-top:20px">AC·LLAR · generado ${esc(fFechaHora(new Date().toISOString()))} · ${empresa ? `solo los problemas de los que responde ${esc(empresa)}` : "no incluye los problemas que no cubre la garantía"}</p></body></html>`;
     const w = window.open("", "_blank");
     if (w) { w.document.open(); w.document.write(html); w.document.close(); }
   }
 
   window.AcllarGarantias = GarantiasView;
   window.AcllarGarantias.FichaCliente = FichaCliente;
-  window.AcllarGarantias._test = { EST, totales, aviso, textoEventoG, MSG };
+  window.AcllarGarantias._test = { EST, totales, aviso, textoEventoG, MSG, partirProblemas, detectarEmpresa, gestionesDe, conNums };
 })();
