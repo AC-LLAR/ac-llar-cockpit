@@ -10,7 +10,7 @@
   if (!window.React || !window.AcllarCRM || !window.AcllarCRM._ui) return;
   const U = window.AcllarCRM._ui;
   const { CeldaClave, ZonaFotos, h, CH, Chip, btn, inp, Lbl, Box, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, toLocalInput, fromLocalInput, nombreCli, normMat, vehTxt,
-    horas, pad, mismoDia, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, NombreLink, VisorFotos, EnvioBox, EnvioInfo, numsGestion, darCitaCal, verCal, ElegirMecanico, ponerMecanico, MecanicoCita, esNueva, SegMulti, tiposDe, TIPOS, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, BITACORA, telWa, irA, yo, fLarga, enviarABC } = U;
+    horas, pad, mismoDia, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, NombreLink, VisorFotos, EnvioBox, EnvioInfo, numsGestion, darCitaCal, verCal, ElegirMecanico, ponerMecanico, MecanicoCita, esNueva, SegMulti, tiposDe, TIPOS, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, BITACORA, telWa, irA, yo, fLarga, enviarABC, fotosLigadas } = U;
   const { useState, useEffect, useRef } = React;
 
   const POSVENTA = "post-venta@ac-llar.com";
@@ -356,7 +356,7 @@
 
   // ---------- expediente ----------
   function Expediente({ T, F, id, onClose, onChanged }) {
-    const [g, setG] = useState(null); const [ls, setLs] = useState([]); const [fotos, setFotos] = useState([]); const [urls, setUrls] = useState({}); const [ev, setEv] = useState([]);
+    const [g, setG] = useState(null); const [ls, setLs] = useState([]); const [fotos, setFotos] = useState([]); const [fotosCaso, setFotosCaso] = useState([]); const [urls, setUrls] = useState({}); const [ev, setEv] = useState([]);
     const [d, setD] = useState({}); const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(false);
     const [nuevoProb, setNuevoProb] = useState(""); const [nuevoH, setNuevoH] = useState(""); const [verFoto, setVerFoto] = useState(null); const [etG, setEtG] = useState("");
     const [pend, setPend] = useState(null); const [citaTmp, setCitaTmp] = useState(""); const [mecTmp, setMecTmp] = useState(null); const [codTmp, setCodTmp] = useState({}); const [envioPend, setEnvioPend] = useState(null);
@@ -376,8 +376,14 @@
         const x = a.data, v = x.vehiculo || {};
         setD({ tipo: x.tipo, fabricante: x.fabricante || "", descripcion: x.descripcion || "", reclamacion_no: x.reclamacion_no || "", concesionario: x.concesionario || "", cita_at: toLocalInput(x.cita_at), notas: x.notas || "", modelo: v.modelo || "", matricula: v.matricula || "", bastidor: v.bastidor || "" });
       }
-      const paths = (c.data || []).map((f) => f.path).filter((p) => !urls[p]);
-      if (paths.length) { const s = await sb().storage.from("garantias").createSignedUrls(paths, 3600); const m = { ...urls }; (s.data || []).forEach((y) => { if (y.signedUrl) m[y.path] = y.signedUrl; }); setUrls(m); }
+      const paths = (c.data || []).map((f) => f.path).filter((p) => !urls[p]); const m = { ...urls };
+      if (paths.length) { const s = await sb().storage.from("garantias").createSignedUrls(paths, 3600); (s.data || []).forEach((y) => { if (y.signedUrl) m[y.path] = y.signedUrl; }); }
+      // Fotos compartidas con el caso de entrada y con el caso de presupuesto (mismo cliente y vehículo): se ven aquí sin subirlas otra vez
+      if (a.data && fotosLigadas) { const x = a.data;
+        const lig = await fotosLigadas({ casoIds: [x.caso_id, x.presupuesto_caso_id] });
+        Object.assign(m, lig.urls);
+        setFotosCaso(lig.fotos.map((f) => ({ ...f, _de: f.caso_id === x.presupuesto_caso_id ? "Caso de taller" : "Caso" }))); }
+      setUrls(m);
     };
     useEffect(() => { cargar(); }, [id]);
     if (!g) return h(Drawer, { T, onClose, width: 900, label: "Expediente de garantía" }, h("div", { style: { padding: "24px", color: T.inkSoft } }, "Cargando…"));
@@ -465,7 +471,13 @@
       if (ok) await sb().from("crm_eventos").insert({ garantia_id: g.id, tipo: "g_foto", texto: `${ok} foto${ok > 1 ? "s" : ""} añadida${ok > 1 ? "s" : ""} (${(ETIQUETAS.find((x) => x[0] === etiqueta) || ["", "otra"])[1].toLowerCase()})` });
       setTrab(false); setMsg(fallo ? "No se pudo subir alguna foto: " + fallo : `${ok} foto${ok > 1 ? "s" : ""} subida${ok > 1 ? "s" : ""}.`); cargar();
     };
-    const anularFoto = async (f) => { await sb().from("garantia_fotos").update({ anulada: true }).eq("id", f.id); await sb().from("crm_eventos").insert({ garantia_id: g.id, tipo: "g_foto", texto: "Foto retirada del expediente" }); setVerFoto(null); cargar(); };
+    const anularFoto = async (f) => {
+      if (f._de && !window.confirm(`Esta foto está guardada en el ${f._de.toLowerCase()}. ¿Quitarla? Deja de verse en los dos sitios (queda en el historial).`)) return;
+      await sb().from(f._de ? "crm_caso_fotos" : "garantia_fotos").update({ anulada: true }).eq("id", f.id);
+      await sb().from("crm_eventos").insert({ garantia_id: g.id, tipo: "g_foto", texto: f._de ? `Foto retirada (era del ${f._de.toLowerCase()})` : "Foto retirada del expediente" });
+      if (f._de) await sb().from("crm_eventos").insert({ tipo: "bitacora", detalle: { clase: "nota" }, texto: `Foto retirada (desde la garantía ${g.numero})`, caso_id: f.caso_id, cliente_id: g.cliente_id || null });
+      setVerFoto(null); cargar(); };
+    const fotosGen = [...fotos.filter((f) => !f.linea_id), ...fotosCaso].sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
     const altaBC = async () => { setAlta("Comprobando y creando en BC…"); const r = await enviarABC(g.cliente_id, false); setAlta(r.duplicados ? "En BC ya hay clientes que coinciden: revísalo en la ficha." : r.ok ? `Dado de alta en BC como ${r.bc_no}.` : "No se pudo: " + (r.error || "error")); cargar(); };
     const crearPresupuesto = async () => {
       setTrab(true); setMsg("");
@@ -513,7 +525,7 @@
       h("div", { style: { background: T.surface, padding: "18px 22px", borderBottom: `1px solid ${T.border}`, display: "flex", flexDirection: "column", gap: "6px" } },
         h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
           h("span", { style: { fontSize: "12px", color: T.inkSoft, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".06em" } }, `Garantía · ${g.fabricante || "sin fabricante"} · ${esCli(g) ? (cli && cli.tipo_cliente === "propio" ? "Cliente propio" : cli && cli.tipo_cliente === "externo" ? "Cliente externo" : "Cliente") : "Vehículo de alquiler"}`),
-          h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, (empresasProb.length ? empresasProb : [null]).map((e) => h("button", { key: e || "-", "data-g-resumen": e || "1", onClick: () => abrirResumen(g, ls, fotos, urls, t, e), style: btn(T) }, e ? `Resumen para ${e}` : "Resumen del expediente")), h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×"))),
+          h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, (empresasProb.length ? empresasProb : [null]).map((e) => h("button", { key: e || "-", "data-g-resumen": e || "1", onClick: () => abrirResumen(g, ls, [...fotos, ...fotosCaso], urls, t, e), style: btn(T) }, e ? `Resumen para ${e}` : "Resumen del expediente")), h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×"))),
         h("div", { style: { fontFamily: F.display, fontSize: "24px", fontWeight: 800 } }, h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, g.numero), " · ", vehLinea(g.vehiculo)),
         h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px", color: T.inkSoft } },
           gestionesDe(g).map((x) => h(Chip, { key: x.empresa, c: "violeta" }, `${x.empresa} · `, h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, x.nums.join(", ")))),
@@ -582,9 +594,10 @@
         h(Bitacora, { T, caso_id: g.caso_id || null, garantia_id: g.id, cliente_id: g.cliente_id || null, titulo: "Bitácora del expediente", recargar: bitKey }),
 
         // ---- fotos generales
-        h(ZonaFotos, { T, disabled: trab, onAviso: setMsg, onFiles: (fs) => subirFotos(fs, null, etG || (s.f != null && s.f <= 1 ? "cliente" : "antes")) }, h(Box, { T }, h(Lbl, { T }, `Fotos y documentación (${fotos.filter((f) => !f.linea_id).length})`),
+        h(ZonaFotos, { T, disabled: trab, onAviso: setMsg, onFiles: (fs) => subirFotos(fs, null, etG || (s.f != null && s.f <= 1 ? "cliente" : "antes")) }, h(Box, { T }, h(Lbl, { T }, `Fotos y documentación (${fotosGen.length})`),
           h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px", marginBottom: "6px" } }, `Las fotos que manda el cliente a ${POSVENTA}, fotos del taller, de la placa del bastidor, etc. Puedes arrastrarlas aquí desde el ordenador.`),
-          h(Fotos, { T, fotos: fotos.filter((f) => !f.linea_id), urls, onVer: setVerFoto }),
+          h(Fotos, { T, fotos: fotosGen, urls, onVer: setVerFoto }),
+          fotosCaso.length ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Las marcadas «Caso» vienen del caso de este vehículo: se comparten, no hace falta subirlas dos veces.") : null,
           h(SubirFotos, { T, trab, inicial: s.f != null && s.f <= 1 ? "cliente" : "antes", et: etG, setEt: setEtG, onFiles: (fs, et) => subirFotos(fs, null, et) }))),
 
         // ---- problemas
@@ -649,13 +662,14 @@
             ev.map((e) => h("li", { key: e.id, style: { display: "grid", gridTemplateColumns: "84px 1fr", gap: "8px" } }, h("span", { style: { color: T.inkSoft } }, fFechaHora(e.at)), h("span", null, h("b", null, quien(e.autor)), " · ", textoEventoG(e))))))),
       h("datalist", { id: "acllar-empresas-garantia" }, EMPRESAS.map((e) => h("option", { key: e, value: e }))),
       verFicha && g.cliente_id ? h(FichaCliente, { T, F, id: g.cliente_id, onClose: () => setVerFicha(false), onChanged: cargar }) : null,
-      verFoto ? h(VisorFotos, { T, lista: fotos.filter((f) => !f.linea_id), actual: verFoto, onCambiar: setVerFoto, onClose: () => setVerFoto(null), urlDe: (f) => urls[f.path],
-        pie: (f) => `${(ETIQUETAS.find((x) => x[0] === f.etiqueta) || ["", "Foto"])[1]} · ${fLarga(f.created_at)} · ${quien(f.created_by)}`,
-        acciones: (f) => [h("a", { key: "o", href: urls[f.path], target: "_blank", rel: "noopener", style: { ...btn(T), textDecoration: "none" } }, "Abrir original"), h("button", { key: "q", onClick: () => anularFoto(f), style: { ...btn(T), color: T.danger } }, "Quitar del expediente")] }) : null);
+      verFoto ? h(VisorFotos, { T, lista: fotosGen, actual: verFoto, onCambiar: setVerFoto, onClose: () => setVerFoto(null), urlDe: (f) => urls[f.path],
+        pie: (f) => `${(ETIQUETAS.find((x) => x[0] === f.etiqueta) || ["", "Foto"])[1]} · ${fLarga(f.created_at)} · ${quien(f.created_by)}${f._de ? " · del " + f._de.toLowerCase() : ""}`,
+        acciones: (f) => [h("a", { key: "o", href: urls[f.path], target: "_blank", rel: "noopener", style: { ...btn(T), textDecoration: "none" } }, "Abrir original"), h("button", { key: "q", onClick: () => anularFoto(f), style: { ...btn(T), color: T.danger } }, f._de ? "Quitar foto" : "Quitar del expediente")] }) : null);
   }
 
   const Fotos = ({ T, fotos, urls, onVer }) => fotos.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", margin: "6px 0" } }, fotos.map((f) => h("button", { key: f.id, onClick: () => onVer(f), title: f.etiqueta, style: { border: `1px solid ${T.border}`, borderRadius: "8px", padding: 0, background: T.bg, cursor: "pointer", position: "relative", width: "92px", height: "92px", overflow: "hidden" } },
     urls[f.path] ? h("img", { src: urls[f.path], alt: f.etiqueta || "foto", style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } }) : null,
+    f._de ? h("span", { "data-foto-de": f._de, style: { position: "absolute", left: 3, top: 3, fontSize: "10px", fontWeight: 800, background: "rgba(124,58,237,.9)", color: "#fff", borderRadius: "5px", padding: "1px 5px" } }, f._de) : null,
     h("span", { style: { position: "absolute", left: 3, bottom: 3, fontSize: "10px", fontWeight: 700, background: "rgba(15,27,46,.75)", color: "#fff", borderRadius: "5px", padding: "1px 5px" } }, (ETIQUETAS.find((x) => x[0] === f.etiqueta) || ["", "Foto"])[1])))) : null;
   function SubirFotos({ T, trab, onFiles, inicial, et: etP, setEt: setEtP }) {
     const [etL, setEtL] = useState(inicial || "antes"); const ref = useRef(null);

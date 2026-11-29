@@ -859,6 +859,19 @@
         style: { display: "block", width: "100%", boxSizing: "border-box", marginTop: "6px", border: `1.5px dashed ${foco ? T.rust : T.border}`, borderRadius: "10px", padding: "9px 12px", fontSize: "12.5px", fontFamily: "inherit", textAlign: "center", cursor: "text", outline: "none", resize: "none", background: foco ? "#EEF2FF" : "transparent", caretColor: "transparent", color: T.inkSoft } }),
       sobre ? h("div", { style: { position: "absolute", inset: 0, borderRadius: "12px", background: "rgba(255,255,255,.85)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: "15px", color: T.rust, pointerEvents: "none" } }, "Suelta aquí las fotos") : null);
   }
+  // Fotos compartidas: el caso, su(s) garantía(s) y el caso de presupuesto de lo que no cubre son el mismo cliente y vehículo,
+  // así que cada uno enseña también las fotos de los otros (sin copiarlas: cada foto sigue guardada una sola vez).
+  async function fotosLigadas({ casoIds = [], garantiaIds = [] }) {
+    const out = []; const urls = {};
+    const cs = [...new Set(casoIds.filter(Boolean))], gs = [...new Set(garantiaIds.filter(Boolean))];
+    if (cs.length) { const r = await sb().from("crm_caso_fotos").select("*").in("caso_id", cs).eq("anulada", false);
+      (r.data || []).forEach((f) => out.push({ ...f, _tabla: "crm_caso_fotos", _bucket: "casos" })); }
+    if (gs.length) { const r = await sb().from("garantia_fotos").select("*").in("garantia_id", gs).eq("anulada", false);
+      (r.data || []).filter((f) => !f.linea_id).forEach((f) => out.push({ ...f, _tabla: "garantia_fotos", _bucket: "garantias" })); }
+    for (const b of ["casos", "garantias"]) { const ps = out.filter((f) => f._bucket === b).map((f) => f.path);
+      if (ps.length) { const r = await sb().storage.from(b).createSignedUrls(ps, 3600); (r.data || []).forEach((y) => { if (y.signedUrl) urls[y.path] = y.signedUrl; }); } }
+    return { fotos: out, urls };
+  }
   function CasoFotos({ T, caso }) {
     const [fotos, setFotos] = useState([]); const [urls, setUrls] = useState({}); const [ver, setVer] = useState(null);
     const [et, setEt] = useState("cliente"); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState(""); const ref = useRef(null);
@@ -866,9 +879,17 @@
     const cargar = async () => {
       if (!sb()) return;
       const { data } = await sb().from("crm_caso_fotos").select("*").eq("caso_id", caso.id).eq("anulada", false).order("created_at");
-      const xs = data || []; setFotos(xs);
-      const paths = xs.map((f) => f.path).filter((x) => !urls[x]);
-      if (paths.length) { const r = await sb().storage.from("casos").createSignedUrls(paths, 3600); const m = { ...urls }; (r.data || []).forEach((y) => { if (y.signedUrl) m[y.path] = y.signedUrl; }); setUrls(m); }
+      const propias = (data || []).map((f) => ({ ...f, _tabla: "crm_caso_fotos", _bucket: "casos" }));
+      // garantías ligadas a este caso (como caso de entrada o como presupuesto de lo que no cubre) y los otros casos de esas garantías
+      const gr = await sb().from("garantias").select("id,numero,caso_id,presupuesto_caso_id").or(`caso_id.eq.${caso.id},presupuesto_caso_id.eq.${caso.id}`);
+      const gars = gr.data || [];
+      const otrosCasos = gars.flatMap((x) => [x.caso_id, x.presupuesto_caso_id]).filter((x) => x && x !== caso.id);
+      const lig = gars.length ? await fotosLigadas({ casoIds: otrosCasos, garantiaIds: gars.map((x) => x.id) }) : { fotos: [], urls: {} };
+      const de = (f) => (f._tabla === "garantia_fotos" ? (gars.find((x) => x.id === f.garantia_id) || {}).numero || "Garantía" : "Otro caso del vehículo");
+      const xs = [...propias, ...lig.fotos.map((f) => ({ ...f, _de: de(f) }))].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)); setFotos(xs);
+      const paths = propias.map((f) => f.path).filter((x) => !urls[x]); const m = { ...urls, ...lig.urls };
+      if (paths.length) { const r = await sb().storage.from("casos").createSignedUrls(paths, 3600); (r.data || []).forEach((y) => { if (y.signedUrl) m[y.path] = y.signedUrl; }); }
+      setUrls(m);
     };
     useEffect(() => { cargar(); }, [caso.id]);
     const subir = async (files) => {
@@ -887,12 +908,17 @@
       setTrab(false); setMsg((m) => (fallo ? "No se pudo subir alguna foto: " + fallo : `${ok} foto${ok > 1 ? "s" : ""} subida${ok > 1 ? "s" : ""}.`) + (aviso.current ? " " + aviso.current : "")); aviso.current = ""; cargar();
     };
     const aviso = useRef("");
-    const quitar = async (f) => { await sb().from("crm_caso_fotos").update({ anulada: true }).eq("id", f.id); await nota("Foto retirada del caso"); setVer(null); cargar(); };
+    const quitar = async (f) => {
+      if (f._de && !window.confirm(`Esta foto está guardada en ${f._de}. ¿Quitarla? Deja de verse en los dos sitios (queda en el historial).`)) return;
+      await sb().from(f._tabla || "crm_caso_fotos").update({ anulada: true }).eq("id", f.id);
+      if (f._tabla === "garantia_fotos") await sb().from("crm_eventos").insert({ garantia_id: f.garantia_id, tipo: "g_foto", texto: "Foto retirada (desde el caso)" });
+      await nota(f._de ? `Foto retirada (era de ${f._de})` : "Foto retirada del caso"); setVer(null); cargar(); };
     return h(ZonaFotos, { T, onFiles: subir, disabled: trab, onAviso: (t) => { aviso.current = t; setMsg(t); } }, h(Box, { T },
       h(Lbl, { T }, `Fotos${fotos.length ? " · " + fotos.length : ""}`),
-      h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px", marginBottom: "6px" } }, "Pulsa “Añadir fotos”, arrastra aquí fotos desde el ordenador o pégalas con Ctrl+V."),
+      h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px", marginBottom: "6px" } }, "Pulsa “Añadir fotos”, arrastra aquí fotos desde el ordenador o pégalas con Ctrl+V." + (fotos.some((f) => f._de) ? " Se ven también las de la garantía de este vehículo (y al revés): no hace falta subirlas dos veces." : "")),
       fotos.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", margin: "6px 0" } }, fotos.map((f) => h("button", { key: f.id, "data-caso-foto": f.id, onClick: () => setVer(f), title: lbl(ETQ_FOTO, f.etiqueta), style: { border: `1px solid ${T.border}`, borderRadius: "8px", padding: 0, background: T.bg, cursor: "pointer", position: "relative", width: "92px", height: "92px", overflow: "hidden" } },
         urls[f.path] ? h("img", { src: urls[f.path], alt: lbl(ETQ_FOTO, f.etiqueta), style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } }) : null,
+        f._de ? h("span", { "data-foto-de": f._de, style: { position: "absolute", left: 3, top: 3, fontSize: "10px", fontWeight: 800, background: "rgba(124,58,237,.9)", color: "#fff", borderRadius: "5px", padding: "1px 5px" } }, f._de) : null,
         h("span", { style: { position: "absolute", left: 3, bottom: 3, fontSize: "10px", fontWeight: 700, background: "rgba(15,27,46,.75)", color: "#fff", borderRadius: "5px", padding: "1px 5px" } }, lbl(ETQ_FOTO, f.etiqueta))))) : h("div", { style: { fontSize: "13px", color: T.inkSoft, margin: "4px 0" } }, "Sin fotos todavía."),
       h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "6px" } },
         h("select", { value: et, onChange: (e) => setEt(e.target.value), "aria-label": "Tipo de foto", style: { ...inp(T), width: "auto", padding: "6px 8px", fontSize: "13px" } }, ETQ_FOTO.map(([k, l]) => h("option", { key: k, value: k }, l))),
@@ -900,8 +926,8 @@
         h("input", { ref, type: "file", accept: "image/*", multiple: true, style: { display: "none" }, onChange: (e) => { subir(e.target.files); e.target.value = ""; } })),
       msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: /^No se/.test(msg) ? T.danger : T.ok } }, msg) : null,
       ver ? h(VisorFotos, { T, lista: fotos, actual: ver, onCambiar: setVer, onClose: () => setVer(null), urlDe: (f) => urls[f.path],
-        pie: (f) => `${lbl(ETQ_FOTO, f.etiqueta)} · ${fFechaHora(f.created_at)}${f.created_by ? " · " + quien(f.created_by) : ""}`,
-        acciones: (f) => [h("a", { key: "o", href: urls[f.path], target: "_blank", rel: "noopener", style: { ...btn(T), textDecoration: "none" } }, "Abrir original"), h("button", { key: "q", onClick: () => quitar(f), style: { ...btn(T), color: T.danger } }, "Quitar del caso")] }) : null));
+        pie: (f) => `${lbl(ETQ_FOTO, f.etiqueta)} · ${fFechaHora(f.created_at)}${f.created_by ? " · " + quien(f.created_by) : ""}${f._de ? " · de " + f._de : ""}`,
+        acciones: (f) => [h("a", { key: "o", href: urls[f.path], target: "_blank", rel: "noopener", style: { ...btn(T), textDecoration: "none" } }, "Abrir original"), h("button", { key: "q", onClick: () => quitar(f), style: { ...btn(T), color: T.danger } }, f._de ? "Quitar foto" : "Quitar del caso")] }) : null));
   }
 
   // ---------- ficha del caso ----------
@@ -1675,5 +1701,5 @@
   window.AcllarCRM = CRMView;
   window.AcllarCRM._test = { E, PL, plazo, chipPlazo, textoEvento };
   // Piezas compartidas con taller-garantias.js
-  window.AcllarCRM._ui = { MECANICOS_CAL, colorMec, ElegirMecanico, ponerMecanico, MecanicoCita, E, est, lblTipos, darCitaCal, verCal, numsGestion, EnvioBox, EnvioInfo, VisorFotos, NombreLink, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, esNueva, SegMulti, tiposDe, difVeh, bastidorDeAlias, CeldaClave, ZonaFotos, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, TIPOS_CLI, BITACORA, CLASES, telWa, irA, yo, fLarga, enviarABC, h, CH, Chip, btn, inp, Lbl, Box, Row, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, toLocalInput, fromLocalInput, eur, nombreCli, normMat, asVeh, vehTxt, vehDeBC, mismoVeh, buscarClientes, ResultadoCliente, qSafe, horas, mismoDia, pad, TIPOS, lbl };
+  window.AcllarCRM._ui = { fotosLigadas, MECANICOS_CAL, colorMec, ElegirMecanico, ponerMecanico, MecanicoCita, E, est, lblTipos, darCitaCal, verCal, numsGestion, EnvioBox, EnvioInfo, VisorFotos, NombreLink, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, esNueva, SegMulti, tiposDe, difVeh, bastidorDeAlias, CeldaClave, ZonaFotos, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, TIPOS_CLI, BITACORA, CLASES, telWa, irA, yo, fLarga, enviarABC, h, CH, Chip, btn, inp, Lbl, Box, Row, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, toLocalInput, fromLocalInput, eur, nombreCli, normMat, asVeh, vehTxt, vehDeBC, mismoVeh, buscarClientes, ResultadoCliente, qSafe, horas, mismoDia, pad, TIPOS, lbl };
 })();
