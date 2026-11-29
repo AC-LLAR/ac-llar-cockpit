@@ -21,8 +21,8 @@
   // ¿Quién responde de cada problema? Es el primer filtro de la garantía.
   const RESP_C = { nosotros: "azul", fabricante: "verde", empresa: "violeta", no_cubre: "rojo" };
   const fabDe = (g) => (g && g.fabricante && g.fabricante !== "Otro" ? g.fabricante : "Fabricante");
-  const respOpts = (g) => [["nosotros", "AC·LLAR"], ["fabricante", fabDe(g)], ["empresa", "Otra empresa"], ["no_cubre", "No cubre (paga el cliente)"]];
-  const respLbl = (k, g, emp) => (k === "nosotros" ? "AC·LLAR" : k === "fabricante" ? fabDe(g) : k === "empresa" ? emp || "Otra empresa" : k === "no_cubre" ? "No cubre" : "Sin decidir");
+  const respOpts = (g) => [["nosotros", "AC·LLAR"], ["fabricante", fabDe(g)], ["empresa", "Otra empresa"], ["no_cubre", "Taller · se cobra"]];
+  const respLbl = (k, g, emp) => (k === "nosotros" ? "AC·LLAR" : k === "fabricante" ? fabDe(g) : k === "empresa" ? emp || "Otra empresa" : k === "no_cubre" ? "Taller · se cobra" : "Sin decidir");
   const empresaDe = (p, g) => (p.responde === "fabricante" ? fabDe(g) : p.responde === "empresa" ? (String(p.empresa || "").trim() || "Otra empresa") : null);
   // Marcas de accesorios y chasis que suelen tener su propia garantía (para sugerir «Otra empresa»)
   const EMPRESAS = ["Thetford", "Dometic", "Truma", "Fiamma", "Thule", "Webasto", "Alde", "Remis", "Seitz", "Victron", "Telair", "Teleco", "Maxview", "Lippert", "Al-Ko", "Omnistor",
@@ -399,7 +399,8 @@
         Object.keys(codTmp).forEach((e) => { const v = String(codTmp[e] || "").trim(); if (!v) return; const i = gs.findIndex((y) => sinTilde(y.empresa) === sinTilde(e));
           if (i >= 0) gs[i] = { ...gs[i], nums: [...new Set([...gs[i].nums, v])] }; else gs.push({ empresa: e, nums: [v] }); });
         if (Object.values(codTmp).some((v) => String(v || "").trim())) Object.assign(patch, patchGestiones(gs)); }
-      if (await upd(patch)) { if (x.propia) await anotar("nota", "Garantía cubierta por AC·LLAR: no se tramita con el fabricante."); if (x.cita && mecTmp && ponerMecanico) { await ponerMecanico({ garantia_id: g.id }, mecTmp); await cargar(); } setPend(null); setMecTmp(null); }
+      if (await upd(patch)) { if (x.propia) await anotar("nota", "Garantía cubierta por AC·LLAR: no se tramita con el fabricante."); if (x.cita && mecTmp && ponerMecanico) { await ponerMecanico({ garantia_id: g.id }, mecTmp);
+        await sb().from("garantia_lineas").update({ mecanico: mecTmp }).eq("garantia_id", g.id).eq("tipo", "problema").eq("anulada", false).is("mecanico", null); await cargar(); } setPend(null); setMecTmp(null); }
     };
     // Abre WhatsApp o el correo con el mensaje, lo anota en la bitácora y avanza el estado
     const enviar = async (canal, texto, asunto, clase, resumen, patch) => {
@@ -414,6 +415,19 @@
     const noCubre = problemas.filter((p) => p.responde === "no_cubre");
     const empresas = empresasDe(g, problemas), empresasProb = empresas.filter((e) => problemas.some((p) => empresaDe(p, g) === e));
     const decidido = problemas.length > 0 && !sinResp;
+    const mecs = [...new Set(problemas.map((p) => p.mecanico || ""))];
+    const mecComun = mecs.length === 1 && mecs[0] ? mecs[0] : null;   // si todos los problemas tienen el mismo mecánico
+    const mecTodo = async (m) => {
+      const otros = problemas.filter((p) => p.mecanico && p.mecanico !== m);
+      if (otros.length && !window.confirm(`¿Poner ${m || "«sin asignar»"} en los ${problemas.length} problemas? Ahora hay ${otros.length} con otro mecánico (${[...new Set(otros.map((p) => p.mecanico))].join(", ")}).`)) return;
+      setTrab(true);
+      const { error } = await sb().from("garantia_lineas").update({ mecanico: m || null }).eq("garantia_id", g.id).eq("tipo", "problema").eq("anulada", false);
+      if (!error && g.cita_at && ponerMecanico) await ponerMecanico({ garantia_id: g.id }, m || null);
+      setTrab(false);
+      if (error) { setMsg("No se pudo poner el mecánico: " + error.message); return; }
+      setMsg(m ? `Todo el trabajo asignado a ${m}${g.cita_at ? " (también la cita del calendario)" : ""}.` : "Mecánico quitado de todo el trabajo.");
+      await cargar(); onChanged && onChanged();
+    };
     const faltaNum = s.f >= 2 && !s.fin ? empresasProb.filter((e) => !numsDe(g, e).length) : [];
     const botonesMsg = (tipo) => {
       const pares = [["wa", "💬 WhatsApp"], ["email", "✉ Email"]];
@@ -577,19 +591,23 @@
         !chasis ? h(Box, { T }, h(Lbl, { T }, `Problemas (${problemas.length})`),
           h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px", marginBottom: "8px" } }, "En cada problema: quién responde, las horas (y el mecánico) y las piezas usadas."),
           g.descripcion ? h(SepararProblemas, { T, g, problemas, trab, abiertoIni: !problemas.length && !s.fin, onAdd: async (rows) => {
-            setTrab(true); const { error } = await sb().from("garantia_lineas").insert(rows.map((x, i) => ({ garantia_id: g.id, orden: ls.length + i, tipo: "problema", descripcion: x.t, responde: x.responde || null, empresa: x.responde === "empresa" ? x.empresa || null : null })));
+            setTrab(true); const { error } = await sb().from("garantia_lineas").insert(rows.map((x, i) => ({ garantia_id: g.id, orden: ls.length + i, tipo: "problema", descripcion: x.t, responde: x.responde || null, empresa: x.responde === "empresa" ? x.empresa || null : null, mecanico: mecComun })));
             setTrab(false); if (error) { setMsg("No se pudieron añadir: " + error.message); return false; } setMsg(`${rows.length} problema${rows.length > 1 ? "s" : ""} añadido${rows.length > 1 ? "s" : ""}.`); await cargar(); onChanged && onChanged(); return true; } }) : null,
+          problemas.length && ElegirMecanico ? h("div", { "data-g-mec-todo": "1", style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", background: T.surface, border: `1px solid ${T.border}`, borderRadius: "10px", padding: "8px 10px", marginBottom: "10px" } },
+            h("span", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Mecánico de todo el trabajo"),
+            h(ElegirMecanico, { T, value: mecComun, onChange: mecTodo, disabled: trab, compacto: true }),
+            mecs.length > 1 ? h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "· ahora hay varios (cada problema dice el suyo)") : null) : null,
           problemas.map((p, i) => h(Problema, { key: p.id, T, n: i + 1, p, g, ls, trab, addLinea, updLinea })),
           ls.some((l) => l.tipo === "problema" && l.anulada) ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" } }, "Anulados:",
             ls.filter((l) => l.tipo === "problema" && l.anulada).map((l) => h("button", { key: l.id, onClick: () => updLinea(l.id, { anulada: false }), title: "Reactivar", style: { ...btn(T, "s"), textDecoration: "line-through", color: T.inkSoft } }, l.descripcion || "(sin descripción)"))) : null,
           h("div", { style: { display: "grid", gridTemplateColumns: "1fr 110px auto", gap: "8px", marginTop: "10px" } },
             h("input", { value: nuevoProb, onChange: (e) => setNuevoProb(e.target.value), placeholder: "Nuevo problema (p. ej. Filtración en claraboya trasera)", "aria-label": "Nuevo problema", style: I }),
             h("input", { value: nuevoH, onChange: (e) => setNuevoH(e.target.value), inputMode: "decimal", placeholder: "Horas", "aria-label": "Horas del nuevo problema", style: I }),
-            h("button", { "data-g-add-prob": "1", disabled: trab || !nuevoProb.trim(), onClick: async () => { if (await addLinea({ tipo: "problema", descripcion: nuevoProb.trim(), horas: num(nuevoH) })) { setNuevoProb(""); setNuevoH(""); } }, style: btn(T, "p") }, "Añadir problema")),
+            h("button", { "data-g-add-prob": "1", disabled: trab || !nuevoProb.trim(), onClick: async () => { if (await addLinea({ tipo: "problema", descripcion: nuevoProb.trim(), horas: num(nuevoH), mecanico: mecComun })) { setNuevoProb(""); setNuevoH(""); } }, style: btn(T, "p") }, "Añadir problema")),
           problemas.length ? h("div", { style: { display: "flex", gap: "22px", flexWrap: "wrap", marginTop: "12px", paddingTop: "10px", borderTop: `1px solid ${T.border}`, fontSize: "13.5px" } },
             h("span", null, "Total horas: ", h("b", null, fmtH(t.horas))),
-            ...["nosotros", ...empresas].map((k) => { const ps = problemas.filter((p) => (k === "nosotros" ? p.responde === "nosotros" : empresaDe(p, g) === k)); const hh = ps.reduce((a, p) => a + Number(p.horas || 0), 0);
-              return ps.length && hh ? h("span", { key: k, style: { color: T.inkSoft } }, `${k === "nosotros" ? "AC·LLAR" : k}: `, h("b", null, fmtH(hh))) : null; }),
+            ...["nosotros", ...empresas, "no_cubre"].map((k) => { const ps = problemas.filter((p) => (k === "nosotros" || k === "no_cubre" ? p.responde === k : empresaDe(p, g) === k)); const hh = ps.reduce((a, p) => a + Number(p.horas || 0), 0);
+              return ps.length && hh ? h("span", { key: k, style: { color: T.inkSoft } }, `${k === "nosotros" ? "Garantía AC·LLAR" : k === "no_cubre" ? "Taller (se cobra)" : "Garantía " + k}: `, h("b", null, fmtH(hh))) : null; }),
             h("span", null, "Piezas: ", h("b", null, t.piezas)),
             t.lineasPieza ? h("span", null, "Recibidas: ", h("b", { style: { color: t.pendFab ? CH.ambar.fg : CH.verde.fg } }, `${t.lineasPieza - t.pendFab}/${t.lineasPieza}`)) : null) : null) : null,
 
@@ -603,10 +621,10 @@
             return h("div", { key: e, "data-g-resp": e, style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", padding: "6px 0", borderTop: `1px solid ${T.border}` } },
               h(Chip, { c: sinTilde(e) === sinTilde(fabDe(g)) ? RESP_C.fabricante : RESP_C.empresa }, e), h("span", { style: { fontSize: "13px" } }, ps.length ? `${ps.length} problema(s)` : "sin problemas marcados"),
               h(NumsGestion, { T, g, upd, trab, siempre: true, empresa: e })); }),
-          noCubre.length ? h("div", { "data-g-resp": "no_cubre", style: { display: "flex", gap: "8px", alignItems: "center", padding: "6px 0", borderTop: `1px solid ${T.border}` } }, h(Chip, { c: RESP_C.no_cubre }, "No cubre"), h("span", { style: { fontSize: "13px" } }, `${noCubre.length} problema(s) · paga el cliente (ver abajo)`)) : null)) : null,
+          noCubre.length ? h("div", { "data-g-resp": "no_cubre", style: { display: "flex", gap: "8px", alignItems: "center", padding: "6px 0", borderTop: `1px solid ${T.border}` } }, h(Chip, { c: RESP_C.no_cubre }, "Taller · se cobra"), h("span", { style: { fontSize: "13px" } }, `${noCubre.length} problema(s) · no es garantía, se presupuesta y se cobra (ver abajo)`)) : null)) : null,
 
         // ---- lo que no cubre
-        esCli(g) && !chasis && (noCubre.length || g.estado === "rechazada" || g.presupuesto_caso_id) ? h(Box, { T, tone: "rojo" }, h(Lbl, { T }, "Lo que no cubre la garantía"),
+        esCli(g) && !chasis && (noCubre.length || g.estado === "rechazada" || g.presupuesto_caso_id) ? h(Box, { T, tone: "rojo" }, h(Lbl, { T }, "Trabajos de taller que se cobran (no son garantía)"),
           noCubre.length ? h("ul", { style: { margin: "0 0 8px", paddingLeft: "18px", fontSize: "13.5px" } }, noCubre.map((p) => h("li", { key: p.id }, p.descripcion))) : g.estado === "rechazada" ? h("div", { style: { fontSize: "13px", marginBottom: "8px" } }, "El fabricante ha rechazado la garantía.") : null,
           g.presupuesto_caso_id ? h("button", { onClick: () => irA("clientes", { acllar_crm_abrir_caso: g.presupuesto_caso_id }), style: btn(T) }, "Ver el caso de presupuesto en Casos →")
             : h(React.Fragment, null, h("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginBottom: "6px" } }, "Si el cliente quiere repararlo igualmente, se lleva como un caso normal en Casos (presupuesto, pedido de servicio y señal si hace falta)."),
