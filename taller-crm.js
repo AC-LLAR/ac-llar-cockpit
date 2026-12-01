@@ -81,7 +81,7 @@
   const est = (k) => E[k] || { l: k || "—", f: "consulta", c: "gris", sig: [] };
   const FASES = [["consulta", "Consulta"], ["presupuesto", "Presupuesto"], ["piezas", "Piezas"], ["cita", "Cita"], ["retirar", "Para retirar o enviado"]];
   const RECORRIDO = ["consulta", "presupuesto", "piezas", "cita", "retirar"];
-  const CAMPOS = { factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
+  const CAMPOS = { movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
     garantia_100: "100 % garantía", senal_importe: "Señal / pagado a cuenta", senal_comprobante_at: "Comprobante", senal_aviso_at: "Aviso a contabilidad", garantia_fabricante: "Fabricante",
     garantia_reclamacion: "Nº reclamación", garantia_ultimo_contacto: "Último contacto fabricante", garantia_resultado: "Resultado garantía", garantia_cubre: "Cubre", garantia_no_cubre: "No cubre",
     piezas_previstas: "Llegada de piezas", cita_at: "Cita", cerrado_at: "Cerrado", motivo_cierre: "Motivo de cierre", archivado: "Archivado", rama: "Rama", vehiculo: "Vehículo",
@@ -232,7 +232,7 @@
     if (ev.tipo === "llamada") return `Llamada: “${ev.texto}”`;
     if (ev.tipo === "mensaje") return `Mensaje: “${ev.texto}”`;
     if (ev.texto) return ev.texto;
-    const partes = Object.keys(d).map((k) => {
+    const partes = Object.keys(d).filter((k) => k !== "tels").map((k) => {
       const v = d[k] || {};
       if (k === "estado") return `Estado: ${est(v.de).l} → ${est(v.a).l}`;
       if (k === "tipo_cliente") return `Tipo de cliente: ${v.de ? lbl(TIPOS_CLI, v.de) : "—"} → ${v.a ? lbl(TIPOS_CLI, v.a) : "—"}`;
@@ -291,6 +291,10 @@
         msg ? h("span", { style: { fontSize: "12.5px", color: T.danger } }, msg) : null));
   }
   // Teléfono para wa.me (añade 34 a los móviles españoles de 9 cifras)
+  // Teléfonos del cliente: en BC pueden estar en «Teléfono» o en «Móvil»; se usan los dos (sin repetir el mismo número).
+  const digTel = (x) => String(x || "").replace(/\D/g, "").replace(/^(00)?34(?=\d{9}$)/, "");
+  const telsDe = (c) => { const out = []; if (!c) return out; [c.telefono, c.movil].forEach((x) => { const v = String(x || "").trim(); if (v && !out.some((y) => digTel(y) === digTel(v))) out.push(v); }); return out; };
+  const telMovil = (c) => { const xs = telsDe(c); return xs.find((x) => /^[67]\d{8}$/.test(digTel(x))) || xs[0] || ""; }; // para WhatsApp, mejor el que sea móvil
   const telWa = (t) => { const d = String(t || "").replace(/\D/g, ""); if (!d) return ""; return d.length === 9 && /^[6789]/.test(d) ? "34" + d : d.replace(/^00/, ""); };
   // Saltar entre pestañas de TALLER
   const irA = (tab, claves) => { try { Object.keys(claves || {}).forEach((k) => localStorage.setItem(k, claves[k])); } catch (e) {} window.dispatchEvent(new CustomEvent("acllar-taller-tab", { detail: tab })); };
@@ -501,10 +505,10 @@
     const pat = `%${s}%`;
     const orCrm = [`nombre.ilike.${pat}`, `apellidos.ilike.${pat}`, `email.ilike.${pat}`, `nif.ilike.${pat}`, `bc_no.ilike.${pat}`];
     const orBc = [`nombre.ilike.${pat}`, `email.ilike.${pat}`, `nif.ilike.${pat}`, `no.ilike.${pat}`];
-    if (dig.length >= 3) { orCrm.push(`telefono.ilike.%${dig}%`); orBc.push(`telefono.ilike.%${dig}%`); }
+    if (dig.length >= 3) { orCrm.push(`tels.ilike.%${dig}%`); orBc.push(`tels.ilike.%${dig}%`); }
     const [a, b] = await Promise.all([
       sb().from("crm_clientes").select("*").or(orCrm.join(",")).limit(10),
-      sb().from("bc_clientes").select("no,nombre,telefono,email,direccion,cp,ciudad,provincia,nif").or(orBc.join(",")).limit(12),
+      sb().from("bc_clientes").select("no,nombre,telefono,movil,email,direccion,cp,ciudad,provincia,nif").or(orBc.join(",")).limit(12),
     ]);
     let crmRows = a.data || [], bcRows = b.data || [];
     const vehDe = {};
@@ -521,7 +525,7 @@
       const nos = [...new Set(r.vehiculos.map((v) => v.bc_no).filter(Boolean))];
       const [c2, b2] = await Promise.all([
         ids.length ? sb().from("crm_clientes").select("*").in("id", ids) : { data: [] },
-        nos.length ? sb().from("bc_clientes").select("no,nombre,telefono,email,direccion,cp,ciudad,provincia,nif").in("no", nos) : { data: [] }]);
+        nos.length ? sb().from("bc_clientes").select("no,nombre,telefono,movil,email,direccion,cp,ciudad,provincia,nif").in("no", nos) : { data: [] }]);
       crmRows = [...crmRows, ...(c2.data || [])];
       bcRows = [...bcRows, ...(b2.data || []).filter((x) => !bcRows.some((y) => y.no === x.no))];
       crmRows.forEach((c) => { if (vehDeCli[c.id] && c.bc_no && !vehDe[c.bc_no]) vehDe[c.bc_no] = vehDeCli[c.id]; if (vehDeCli[c.id]) c.__veh = vehDeCli[c.id]; });
@@ -581,7 +585,7 @@
     if (!x.enviado_at) return null;
     const texto = msgEnvio(cliente && cliente.nombre, que, x);
     const abrir = async (canal) => {
-      if (canal === "wa") { const tel = telWa(cliente && cliente.telefono); if (!tel) { alert("El cliente no tiene teléfono en su ficha."); return; } window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank", "noopener"); }
+      if (canal === "wa") { const tel = telWa(telMovil(cliente)); if (!tel) { alert("El cliente no tiene teléfono en su ficha."); return; } window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank", "noopener"); }
       else { if (!cliente || !cliente.email) { alert("El cliente no tiene email en su ficha."); return; } window.open(`mailto:${cliente.email}?subject=${encodeURIComponent("Te hemos enviado tu pieza · AC·LLAR")}&body=${encodeURIComponent(texto)}`, "_blank"); }
       onAnotar && (await onAnotar(`Le avisé del envío por ${canal === "wa" ? "WhatsApp" : "email"}:\n${texto}`));
     };
@@ -687,7 +691,7 @@
   }
   const ResultadoCliente = ({ T, r, onPick, cta }) => {
     const nom = r.tipo === "crm" ? nombreCli(r.c) : r.bc.nombre;
-    const tel = r.tipo === "crm" ? r.c.telefono : r.bc.telefono;
+    const tel = telsDe(r.tipo === "crm" ? r.c : r.bc).join(" · ");
     const ciu = r.tipo === "crm" ? r.c.ciudad : r.bc.ciudad;
     const no = r.tipo === "crm" ? r.c.bc_no : r.bc.no;
     return h("button", { type: "button", onClick: () => onPick(r), style: { display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", gap: "10px", padding: "9px 12px", border: "none", borderTop: `1px solid ${T.border}`, background: T.surface, cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: T.ink } },
@@ -1373,22 +1377,23 @@
     const t = useRef(null);
     useEffect(() => { (async () => {
       const conds = [];
-      const tel = String(c.telefono || "").replace(/\D/g, "").slice(-9), em = String(c.email || "").trim().toLowerCase(), nif = String(c.nif || "").replace(/[\s.-]/g, "").toUpperCase();
+      const telsC = telsDe(c).map((x) => digTel(x).slice(-9)).filter((x) => x.length >= 9);
+      const tel = telsC[0] || "", em = String(c.email || "").trim().toLowerCase(), nif = String(c.nif || "").replace(/[\s.-]/g, "").toUpperCase();
       if (nif.length >= 8) conds.push(`nif.ilike.%${qSafe(nif)}%`);
-      if (tel.length >= 9) conds.push(`telefono.ilike.%${tel}%`);
+      telsC.forEach((x) => conds.push(`tels.ilike.%${x}%`));
       if (em.includes("@")) conds.push(`email.ilike.${qSafe(em)}`);
       const nom = qSafe([c.nombre, c.apellidos].filter(Boolean).join(" ")); if (nom.length >= 4) conds.push(`nombre.ilike.%${nom}%`);
       if (!conds.length) { setSug([]); return; }
-      const { data } = await sb().from("bc_clientes").select("no,nombre,nif,telefono,email,ciudad").or(conds.join(",")).limit(6);
-      const puntos = (x) => (nif && String(x.nif || "").toUpperCase().includes(nif) ? 4 : 0) + (tel && String(x.telefono || "").includes(tel) ? 2 : 0) + (em && String(x.email || "").toLowerCase() === em ? 2 : 0);
+      const { data } = await sb().from("bc_clientes").select("no,nombre,nif,telefono,movil,tels,email,ciudad").or(conds.join(",")).limit(6);
+      const puntos = (x) => (nif && String(x.nif || "").toUpperCase().includes(nif) ? 4 : 0) + (telsC.some((y) => String(x.tels || "").includes(y)) ? 2 : 0) + (em && String(x.email || "").toLowerCase() === em ? 2 : 0);
       setSug((data || []).map((x) => ({ ...x, puntos: puntos(x) })).sort((a, b) => b.puntos - a.puntos));
     })(); }, [c.id]);
     useEffect(() => { clearTimeout(t.current); const v = qSafe(q); if (v.length < 2) { setRes([]); return; }
-      t.current = setTimeout(async () => { const { data } = await sb().from("bc_clientes").select("no,nombre,nif,telefono,email,ciudad").or(`nombre.ilike.%${v}%,no.ilike.%${v}%,nif.ilike.%${v}%,telefono.ilike.%${v}%,email.ilike.%${v}%`).limit(8); setRes(data || []); }, 300); }, [q]);
+      t.current = setTimeout(async () => { const { data } = await sb().from("bc_clientes").select("no,nombre,nif,telefono,movil,email,ciudad").or(`nombre.ilike.%${v}%,no.ilike.%${v}%,nif.ilike.%${v}%,email.ilike.%${v}%${v.replace(/\D/g, "").length >= 3 ? `,tels.ilike.%${v.replace(/\D/g, "")}%` : ""}`).limit(8); setRes(data || []); }, 300); }, [q]);
     const fila = (x, destacar) => h("div", { key: x.no, "data-bc-cand": x.no, style: { display: "flex", justifyContent: "space-between", gap: "8px", alignItems: "center", padding: "7px 0", borderTop: `1px solid ${CH.ambar.bd}`, fontSize: "13px" } },
       h("span", null, h("b", null, x.nombre), " ", h("span", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px", color: T.inkSoft } }, x.no),
         destacar && x.puntos ? h(Chip, { c: "verde", style: { marginLeft: "6px" } }, x.puntos >= 4 ? "Mismo NIF" : "Mismo teléfono / email") : null,
-        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, [x.nif, x.telefono, x.email, x.ciudad].filter(Boolean).join(" · "))),
+        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, [x.nif, ...telsDe(x), x.email, x.ciudad].filter(Boolean).join(" · "))),
       h("button", { "data-bc-vincular": x.no, disabled: ocupado, onClick: () => onVincular(x.no), style: btn(T, destacar && x.puntos ? "p" : "s") }, "Es este: vincular"));
     return h("div", { "data-crm-buscar-bc": "1" },
       h("div", { style: { fontSize: "13px", fontWeight: 700, marginBottom: "4px" } }, "¿Ya existe en BC? Vincúlalo (también se emparejan sus vehículos)"),
@@ -1406,7 +1411,7 @@
     const cargar = async () => {
       const { data } = await sb().from("crm_clientes").select("*").eq("id", id).maybeSingle(); setC(data);
       sb().from("garantias").select("id,numero,estado,fabricante,reclamacion_no,reclamaciones,vehiculo,created_at").eq("cliente_id", id).order("created_at", { ascending: false }).then((r) => setGars(r.data || []));
-      if (data) setD({ nombre: data.nombre || "", apellidos: data.apellidos || "", telefono: data.telefono || "", email: data.email || "", nif: data.nif || "", direccion: data.direccion || "", cp: data.cp || "", ciudad: data.ciudad || "", provincia: data.provincia || "", notas: data.notas || "" });
+      if (data) setD({ nombre: data.nombre || "", apellidos: data.apellidos || "", telefono: data.telefono || "", movil: data.movil || "", email: data.email || "", nif: data.nif || "", direccion: data.direccion || "", cp: data.cp || "", ciudad: data.ciudad || "", provincia: data.provincia || "", notas: data.notas || "" });
       const e = await sb().from("crm_eventos").select("*").eq("cliente_id", id).order("at", { ascending: false }).limit(30); setEv(e.data || []);
       if (data && data.bc_no) { const ps = await sb().from("bc_productos_servicio").select("*").eq("cliente_no", data.bc_no).eq("activo", true); setPsBC(ps.data || []); } else setPsBC([]);
     };
@@ -1514,8 +1519,8 @@
               h("div", { "data-crm-tipo-cli": "1", style: { marginBottom: "10px" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Tipo de cliente"),
                 h(Seg, { T, opts: TIPOS_CLI, value: c.tipo_cliente || "", onChange: setTipoCli }), !c.tipo_cliente ? h("div", { style: { fontSize: "12px", color: T.warn, marginTop: "4px" } }, "Sin marcar: ¿nos compró el vehículo?") : null),
               h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
-                [["nombre", "Nombre"], ["apellidos", "Apellidos"], ["telefono", "Teléfono"], ["email", "Email"], ["direccion", "Dirección"], ["ciudad", "Población"], ["provincia", "Provincia"], ["cp", "Código postal"], ["nif", "NIF (opcional)"]].map(([k, l]) =>
-                  h(Field, { key: k, T, label: l, style: k === "direccion" ? { gridColumn: "1 / -1" } : null }, h("input", { value: d[k] || "", onChange: set(k), style: I }))),
+                [["nombre", "Nombre"], ["apellidos", "Apellidos"], ["telefono", "Teléfono"], ["movil", "Móvil"], ["email", "Email", { gridColumn: "1 / -1" }], ["direccion", "Dirección"], ["ciudad", "Población"], ["provincia", "Provincia"], ["cp", "Código postal"], ["nif", "NIF (opcional)"]].map(([k, l, st]) =>
+                  h(Field, { key: k, T, label: l, style: k === "direccion" ? { gridColumn: "1 / -1" } : st || null }, h("input", { "data-crm-cli-campo": k, value: d[k] || "", onChange: set(k), style: I }))),
                 h(Field, { T, label: "Notas", style: { gridColumn: "1 / -1" } }, h("textarea", { rows: 2, value: d.notas || "", onChange: set("notas"), style: { ...I, resize: "vertical" } }))),
               h("div", { style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "10px", flexWrap: "wrap" } }, h("button", { "data-crm-guardar-cli": "1", onClick: guardar, style: btn(T, "p") }, c.bc_no ? "Guardar datos (también en BC)" : "Guardar datos"), msg ? h("span", { style: { fontSize: "12.5px", color: /^No se|no lo aceptó/.test(msg) ? T.danger : T.ok } }, msg) : null)),
             h(Box, { T }, h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } }, h(Lbl, { T }, "Vehículos"), c && c.bc_no ? h(BotonSyncBC, { T, small: true, onDone: cargar }) : null),
@@ -1626,7 +1631,7 @@
         else if (sel && sel.tipo === "bc") {
           const ex = await sb().from("crm_clientes").select("*").eq("bc_no", sel.bc.no).maybeSingle();
           if (ex.data) cliente = ex.data;
-          else { const b = sel.bc; const ins = await sb().from("crm_clientes").insert({ bc_no: b.no, nombre: b.nombre || "(sin nombre)", telefono: b.telefono, email: b.email, direccion: b.direccion, cp: b.cp, ciudad: b.ciudad, provincia: b.provincia, nif: b.nif }).select("*").single(); if (ins.error) throw ins.error; cliente = ins.data; }
+          else { const b = sel.bc; const ins = await sb().from("crm_clientes").insert({ bc_no: b.no, nombre: b.nombre || "(sin nombre)", telefono: b.telefono, movil: b.movil || null, email: b.email, direccion: b.direccion, cp: b.cp, ciudad: b.ciudad, provincia: b.provincia, nif: b.nif }).select("*").single(); if (ins.error) throw ins.error; cliente = ins.data; }
         } else {
           const row = {}; Object.keys(cli).forEach((f) => { row[f] = cli[f].trim() || null; });
           const ins = await sb().from("crm_clientes").insert(row).select("*").single(); if (ins.error) throw ins.error; cliente = ins.data;
@@ -1701,5 +1706,5 @@
   window.AcllarCRM = CRMView;
   window.AcllarCRM._test = { E, PL, plazo, chipPlazo, textoEvento };
   // Piezas compartidas con taller-garantias.js
-  window.AcllarCRM._ui = { fotosLigadas, MECANICOS_CAL, colorMec, ElegirMecanico, ponerMecanico, MecanicoCita, E, est, lblTipos, darCitaCal, verCal, numsGestion, EnvioBox, EnvioInfo, VisorFotos, NombreLink, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, esNueva, SegMulti, tiposDe, difVeh, bastidorDeAlias, CeldaClave, ZonaFotos, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, TIPOS_CLI, BITACORA, CLASES, telWa, irA, yo, fLarga, enviarABC, h, CH, Chip, btn, inp, Lbl, Box, Row, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, toLocalInput, fromLocalInput, eur, nombreCli, normMat, asVeh, vehTxt, vehDeBC, mismoVeh, buscarClientes, ResultadoCliente, qSafe, horas, mismoDia, pad, TIPOS, lbl };
+  window.AcllarCRM._ui = { telsDe, telMovil, fotosLigadas, MECANICOS_CAL, colorMec, ElegirMecanico, ponerMecanico, MecanicoCita, E, est, lblTipos, darCitaCal, verCal, numsGestion, EnvioBox, EnvioInfo, VisorFotos, NombreLink, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, esNueva, SegMulti, tiposDe, difVeh, bastidorDeAlias, CeldaClave, ZonaFotos, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, TIPOS_CLI, BITACORA, CLASES, telWa, irA, yo, fLarga, enviarABC, h, CH, Chip, btn, inp, Lbl, Box, Row, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, toLocalInput, fromLocalInput, eur, nombreCli, normMat, asVeh, vehTxt, vehDeBC, mismoVeh, buscarClientes, ResultadoCliente, qSafe, horas, mismoDia, pad, TIPOS, lbl };
 })();

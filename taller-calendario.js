@@ -7,7 +7,7 @@
 (function () {
   if (!window.React || !window.AcllarCRM || !window.AcllarCRM._ui) return;
   const U = window.AcllarCRM._ui;
-  const { h, Chip, btn, inp, Lbl, Box, Field, Seg, Drawer, sb, quien, nombreCli, normMat, asVeh, vehTxt, buscarClientes, ResultadoCliente, qSafe, irA, telWa, pad, fFechaHora, lblTipos } = U;
+  const { h, Chip, btn, inp, Lbl, Box, Field, Seg, Drawer, sb, quien, nombreCli, normMat, asVeh, vehTxt, buscarClientes, ResultadoCliente, qSafe, irA, telWa, telMovil, telsDe, pad, fFechaHora, lblTipos } = U;
   const { useState, useEffect, useRef, useMemo } = React;
 
   // ---------- configuración ----------
@@ -294,7 +294,7 @@
       try {
         let clienteId = cli ? cli.id : null;
         if (!clienteId && selBC) { const ex = await sb().from("crm_clientes").select("id").eq("bc_no", selBC.no).maybeSingle();
-          if (ex.data) clienteId = ex.data.id; else { const ins = await sb().from("crm_clientes").insert({ bc_no: selBC.no, nombre: selBC.nombre || "(sin nombre)", telefono: selBC.telefono, email: selBC.email, direccion: selBC.direccion, cp: selBC.cp, ciudad: selBC.ciudad, provincia: selBC.provincia, nif: selBC.nif }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; } }
+          if (ex.data) clienteId = ex.data.id; else { const ins = await sb().from("crm_clientes").insert({ bc_no: selBC.no, nombre: selBC.nombre || "(sin nombre)", telefono: selBC.telefono, movil: selBC.movil || null, email: selBC.email, direccion: selBC.direccion, cp: selBC.cp, ciudad: selBC.ciudad, provincia: selBC.provincia, nif: selBC.nif }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; } }
         if (!clienteId && nuevo && nuevo.nombre.trim()) { const ins = await sb().from("crm_clientes").insert({ nombre: nuevo.nombre.trim(), apellidos: nuevo.apellidos.trim() || null, telefono: nuevo.telefono.trim() || null, vehiculos: vehOtro.modelo.trim() ? [{ modelo: vehOtro.modelo.trim(), matricula: normMat(vehOtro.matricula) }] : [] }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; }
         let vehiculo = null;
         if (veh === "__otro" || (!veh && vehOtro.modelo.trim())) { if (vehOtro.modelo.trim() || vehOtro.matricula.trim()) vehiculo = { modelo: vehOtro.modelo.trim(), matricula: normMat(vehOtro.matricula) }; }
@@ -336,7 +336,7 @@
         // cliente
         d.tipo === "bloqueo" ? null : h("div", null, h(Lbl, { T }, "Cliente"),
           nombreSel ? h("div", { "data-cal-cliente": "1", style: { display: "flex", justifyContent: "space-between", alignItems: "center", background: T.bg, borderRadius: "10px", padding: "10px 12px" } },
-              h("span", null, h("b", null, nombreSel), " ", h("span", { style: { color: T.inkSoft, fontSize: "12.5px" } }, [(cli || selBC).telefono, (cli || selBC).ciudad].filter(Boolean).join(" · ")), selBC ? h("span", { style: { fontSize: "12px", color: T.inkSoft } }, " · se añade al CRM al guardar") : null),
+              h("span", null, h("b", null, nombreSel), " ", h("span", { style: { color: T.inkSoft, fontSize: "12.5px" } }, [...telsDe(cli || selBC), (cli || selBC).ciudad].filter(Boolean).join(" · ")), selBC ? h("span", { style: { fontSize: "12px", color: T.inkSoft } }, " · se añade al CRM al guardar") : null),
               h("button", { type: "button", onClick: () => { setCli(null); setSelBC(null); setLink(""); setVeh(""); }, style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Cambiar"))
             : nuevo ? h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "8px", alignItems: "end" } },
                 h(Field, { T, label: "Nombre" }, h("input", { "aria-label": "Nombre", value: nuevo.nombre, onChange: (e) => setNuevo((x) => ({ ...x, nombre: e.target.value })), style: I })),
@@ -411,7 +411,7 @@
     const upd = async (p, txt) => { setTrab(true); setMsg(""); const r = await sb().from("citas").update(p).eq("id", c.id); setTrab(false); if (r.error) { setMsg("No se pudo guardar: " + r.error.message); return false; } setMsg(txt || "Guardado."); onCambiado(); return true; };
     const avisar = async (canal) => {
       const texto = msgRecordatorio(c); const cl = c.cliente || {};
-      if (canal === "wa") { const tel = telWa(cl.telefono); if (!tel) { setMsg("El cliente no tiene teléfono en su ficha."); return; } window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank", "noopener"); }
+      if (canal === "wa") { const tel = telWa(telMovil(cl)); if (!tel) { setMsg("El cliente no tiene teléfono en su ficha."); return; } window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank", "noopener"); }
       else { if (!cl.email) { setMsg("El cliente no tiene email en su ficha."); return; } window.open(`mailto:${cl.email}?subject=${encodeURIComponent("Recordatorio de cita · AC·LLAR")}&body=${encodeURIComponent(texto)}`, "_blank"); }
       if (c.caso_id || c.garantia_id || c.cliente_id) await sb().from("crm_eventos").insert({ tipo: "bitacora", detalle: { clase: "respondi" }, texto: `Recordatorio de la cita por ${canal === "wa" ? "WhatsApp" : "email"}:\n${texto}`, caso_id: c.caso_id || null, garantia_id: c.garantia_id || null, cliente_id: c.cliente_id || null });
       await upd({ aviso_cliente_at: new Date().toISOString() }, "Mensaje abierto y anotado en la bitácora.");
@@ -434,7 +434,7 @@
           h("div", { "data-cal-det-mec": "1", style: { padding: "4px 0 8px" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "6px" } }, "Mecánico (pulsa para asignar)"),
             U.ElegirMecanico ? h(U.ElegirMecanico, { T, value: c.mecanico, disabled: trab, compacto: true, onChange: (m) => { if ((m || null) !== (c.mecanico || null)) upd({ mecanico: m }, m ? `Asignada a ${m}.` : "Sin mecánico."); } })
               : h("span", { style: { fontWeight: 700 } }, c.mecanico || "Sin asignar")),
-          c.cliente ? linea("Cliente", h("span", null, link(nombreCli(c.cliente), () => onCliente(c.cliente.id), "cliente"), c.cliente.telefono ? h("span", { style: { color: T.inkSoft } }, " · " + c.cliente.telefono) : null)) : null,
+          c.cliente ? linea("Cliente", h("span", null, link(nombreCli(c.cliente), () => onCliente(c.cliente.id), "cliente"), telsDe(c.cliente).length ? h("span", { style: { color: T.inkSoft } }, " · " + telsDe(c.cliente).join(" · ")) : null)) : null,
           linea("Vehículo", vehCita(c) + (c.vehiculo && asVeh(c.vehiculo).bastidor ? " · bastidor " + asVeh(c.vehiculo).bastidor : "")),
           c.caso ? linea("Caso", link(`${lblTipos(c.caso.tipo)} · ${U.est ? U.est(c.caso.estado).l : c.caso.estado} →`, () => irA("clientes", { acllar_crm_abrir_caso: c.caso.id }), "caso")) : null,
           c.garantia ? linea("Garantía", link(`${c.garantia.numero} →`, () => irA("garantias", { acllar_garantia_abrir: c.garantia.id }), "garantia")) : null,
@@ -492,7 +492,7 @@
     const completar = async (xs) => {
       const ids = (k) => [...new Set(xs.map((x) => x[k]).filter(Boolean))];
       const [cl, ca, ga] = await Promise.all([
-        ids("cliente_id").length ? sb().from("crm_clientes").select("id,nombre,apellidos,telefono,email,ciudad,vehiculos,bc_no").in("id", ids("cliente_id")) : { data: [] },
+        ids("cliente_id").length ? sb().from("crm_clientes").select("id,nombre,apellidos,telefono,movil,email,ciudad,vehiculos,bc_no").in("id", ids("cliente_id")) : { data: [] },
         ids("caso_id").length ? sb().from("crm_casos").select("id,estado,tipo,consulta,vehiculo,piezas_previstas").in("id", ids("caso_id")) : { data: [] },
         ids("garantia_id").length ? sb().from("garantias").select("id,numero,estado,vehiculo,descripcion,tipo,fabricante").in("id", ids("garantia_id")) : { data: [] }]);
       const m = (r) => Object.fromEntries((r.data || []).map((x) => [x.id, x]));
@@ -522,7 +522,7 @@
         const r = await sb().from("citas").select("*").gte("inicio", a.toISOString()).lt("inicio", b.toISOString()).order("inicio").limit(2000);
         const xs = await completar(r.data || []); if (!vivo) return;
         const n = (x) => String(x || "").toLowerCase(); const sm = normMat(s).toLowerCase();
-        setBusq(xs.filter((c) => [nombreCli(c.cliente), c.cliente && c.cliente.telefono, c.titulo, c.notas, vehCita(c), c.vehiculo && asVeh(c.vehiculo).bastidor, c.garantia && c.garantia.numero, c.mecanico, tipoL(c.tipo)[1]].some((x) => n(x).includes(s) || (sm.length >= 4 && normMat(x).toLowerCase().includes(sm))))); }, 300);
+        setBusq(xs.filter((c) => [nombreCli(c.cliente), c.cliente && telsDe(c.cliente).join(" "), c.titulo, c.notas, vehCita(c), c.vehiculo && asVeh(c.vehiculo).bastidor, c.garantia && c.garantia.numero, c.mecanico, tipoL(c.tipo)[1]].some((x) => n(x).includes(s) || (sm.length >= 4 && normMat(x).toLowerCase().includes(sm))))); }, 300);
       return () => { vivo = false; clearTimeout(t); }; }, [q]);
     // Atajos de teclado (como Google): t hoy · d día · s semana · m mes · a agenda · ← →
     const mover = (n) => setFecha((f) => vista === "dia" ? addD(f, n) : vista === "semana" ? addD(f, 7 * n) : vista === "mes" ? new Date(f.getFullYear(), f.getMonth() + n, 1) : addD(f, 30 * n));

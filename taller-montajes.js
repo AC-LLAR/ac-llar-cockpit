@@ -114,7 +114,7 @@
     const cargar = async () => {
       if (!sb() || sinAcceso) { setCargando(false); return; }
       const [a, b] = await Promise.all([
-        sb().from("montajes").select("*, cliente:crm_clientes(id,nombre,apellidos,telefono,tipo_cliente,bc_no)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
+        sb().from("montajes").select("*, cliente:crm_clientes(id,nombre,apellidos,telefono,movil,tipo_cliente,bc_no)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
         sb().from("montaje_extras").select("id,montaje_id,estado,montado_at,pieza,created_at,bc_linea").limit(20000),
       ]);
       if (a.error) setError("No se pudieron cargar los expedientes: " + a.error.message); else { setLista(a.data || []); setExtras(b.data || []); setError(""); }
@@ -184,7 +184,7 @@
         else if (sel && sel.tipo === "bc") {
           const ex = await sb().from("crm_clientes").select("id").eq("bc_no", sel.bc.no).maybeSingle();
           if (ex.data) clienteId = ex.data.id;
-          else { const b = sel.bc; const ins = await sb().from("crm_clientes").insert({ bc_no: b.no, nombre: b.nombre || "(sin nombre)", telefono: b.telefono, email: b.email, direccion: b.direccion, cp: b.cp, ciudad: b.ciudad, provincia: b.provincia, nif: b.nif, tipo_cliente: "propio" }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; }
+          else { const b = sel.bc; const ins = await sb().from("crm_clientes").insert({ bc_no: b.no, nombre: b.nombre || "(sin nombre)", telefono: b.telefono, movil: b.movil || null, email: b.email, direccion: b.direccion, cp: b.cp, ciudad: b.ciudad, provincia: b.provincia, nif: b.nif, tipo_cliente: "propio" }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; }
         } else {
           const ins = await sb().from("crm_clientes").insert({ ...Object.fromEntries(Object.entries(cli).map(([k, v]) => [k, String(v).trim() || null])), tipo_cliente: "propio",
             vehiculos: [{ modelo: d.modelo.trim(), matricula: normMat(d.matricula), bastidor: normMat(d.bastidor) }] }).select("id").single();
@@ -353,7 +353,7 @@
           h(Chip, { c: m.factura_pagada ? "verde" : "ambar" }, m.factura_pagada ? "Pagada en BC" : "Pendiente de pago en BC"),
           m.pedido_venta_bc ? h("span", null, "Pedido ", h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, m.pedido_venta_bc)) : null)
           : h("div", { style: { fontSize: "12.5px", color: T.inkFaint } }, "Sin factura de venta de BC todavía: se vinculará sola al registrarse en BC (por el bastidor o la matrícula)."),
-        m.cliente ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px" } }, h("b", null, nombreCli(m.cliente)), h(ChipCli, { c: m.cliente }), m.cliente.telefono ? h("span", { style: { color: T.inkSoft } }, m.cliente.telefono) : null,
+        m.cliente ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px" } }, h("b", null, nombreCli(m.cliente)), h(ChipCli, { c: m.cliente }), U.telsDe(m.cliente).length ? h("span", { style: { color: T.inkSoft } }, U.telsDe(m.cliente).join(" · ")) : null,
           h("button", { onClick: () => irA("clientes", { acllar_crm_abrir_cliente: m.cliente_id }), style: btn(T, "s") }, "Ficha del cliente →")) : null),
       h("div", { style: { padding: "16px 22px 40px", display: "flex", flexDirection: "column", gap: "14px" } },
         // ---- recorrido y siguiente paso

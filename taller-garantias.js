@@ -305,7 +305,7 @@
     if (!clienteId && bc) {
       const ex = await sb().from("crm_clientes").select("id").eq("bc_no", bc.no).maybeSingle();
       if (ex.data) clienteId = ex.data.id;
-      else { const ins = await sb().from("crm_clientes").insert({ bc_no: bc.no, nombre: bc.nombre || "(sin nombre)", telefono: bc.telefono, email: bc.email, direccion: bc.direccion, cp: bc.cp, ciudad: bc.ciudad, provincia: bc.provincia, nif: bc.nif }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; }
+      else { const ins = await sb().from("crm_clientes").insert({ bc_no: bc.no, nombre: bc.nombre || "(sin nombre)", telefono: bc.telefono, movil: bc.movil || null, email: bc.email, direccion: bc.direccion, cp: bc.cp, ciudad: bc.ciudad, provincia: bc.provincia, nif: bc.nif }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; }
     }
     const estado = tipo === "chasis" ? "abierta" : origen === "flota" ? "analisis" : "consulta";
     const ins = await sb().from("garantias").insert({ tipo, origen, cliente_id: origen === "cliente" ? clienteId : null, caso_id: caso_id || null, vehiculo: vehiculo || {}, fabricante: fabricante || null, descripcion: descripcion || null, estado }).select("*").single();
@@ -410,7 +410,7 @@
     };
     // Abre WhatsApp o el correo con el mensaje, lo anota en la bitácora y avanza el estado
     const enviar = async (canal, texto, asunto, clase, resumen, patch) => {
-      if (canal === "wa") { const tel = telWa(cli && cli.telefono); if (!tel) { setMsg("El cliente no tiene teléfono en su ficha."); return; } window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank", "noopener"); }
+      if (canal === "wa") { const tel = telWa(U.telMovil(cli)); if (!tel) { setMsg("El cliente no tiene teléfono en su ficha."); return; } window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank", "noopener"); }
       else { if (!cli || !cli.email) { setMsg("El cliente no tiene email en su ficha."); return; } window.open(`mailto:${cli.email}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(texto)}`, "_blank"); }
       await anotar(clase, `${resumen} por ${canal === "wa" ? "WhatsApp" : "email"}:\n${texto}`);
       if (patch) await upd(patch, "Mensaje abierto y anotado en la bitácora.");
@@ -586,7 +586,7 @@
           h("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" } }, h("b", { style: { fontSize: "16px" } }, nombreCli(cli)), h(ChipCli, { c: cli }),
             cli.bc_no ? h(Chip, { c: "verde" }, "BC ", h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, cli.bc_no)) : h(Chip, { c: "ambar" }, "Pendiente de alta en BC")),
           h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 16px", fontSize: "13px", marginTop: "8px" } },
-            [["Teléfono", cli.telefono], ["Email", cli.email], ["Dirección", cli.direccion], ["Población", [cli.cp, cli.ciudad, cli.provincia].filter(Boolean).join(" · ")], ["NIF", cli.nif]].map(([k, v]) => h("div", { key: k }, h("span", { style: { color: T.inkSoft } }, k + ": "), v || "—"))),
+            [["Teléfono", U.telsDe(cli).join(" · ")], ["Email", cli.email], ["Dirección", cli.direccion], ["Población", [cli.cp, cli.ciudad, cli.provincia].filter(Boolean).join(" · ")], ["NIF", cli.nif]].map(([k, v]) => h("div", { key: k }, h("span", { style: { color: T.inkSoft } }, k + ": "), v || "—"))),
           !cli.tipo_cliente ? h("div", { style: { fontSize: "12px", color: T.warn, marginTop: "6px" } }, "Falta marcar si es cliente propio o externo (en la ficha).") : null,
           !cli.bc_no ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "8px", flexWrap: "wrap" } }, h("button", { onClick: altaBC, style: btn(T, "p") }, "Dar de alta en BC (cliente y vehículo)"), alta ? h("span", { style: { fontSize: "12.5px", color: /No se|coinciden/.test(alta) ? T.danger : T.ok } }, alta) : null) : null) : null,
 
