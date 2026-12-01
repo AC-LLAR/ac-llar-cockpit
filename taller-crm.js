@@ -1073,7 +1073,54 @@
           : h(React.Fragment, null, h("div", { style: { fontSize: "13px", marginBottom: "8px" } }, "Es un caso de garantía. Pásalo a Garantías para llevar allí su expediente."),
             h("button", { "data-crm-crear-exp": "1", onClick: onPasar, disabled: pasando, style: { ...btn(T, "p"), width: "100%" } }, pasando ? "Pasando…" : "Pasar a Garantías →"))));
   }
+  // Oferta hecha a «Clientes Varios» con vehículo genérico → pasarla al cliente real SIN cambiar su número.
+  // BC borra las líneas al cambiar el cliente; la función bc-oferta-cliente guarda antes una copia (en la bitácora) y las vuelve a escribir.
+  function PasarClienteReal({ T, caso, doc, onHecho }) {
+    const [st, setSt] = useState(null);
+    const vs = ((caso.cliente && caso.cliente.vehiculos) || []).map(asVeh).filter((v) => v.modelo || v.bc_ps);
+    const matCaso = normMat(caso.vehiculo);
+    const [vi, setVi] = useState(() => { const i = vs.findIndex((v) => normMat(v.matricula) && matCaso.includes(normMat(v.matricula))); return i >= 0 ? i : 0; });
+    const veh = vs[vi];
+    const llamar = async (ejecutar) => {
+      const body = { oferta: doc.no, cliente_no: caso.cliente.bc_no, caso_id: caso.id, ejecutar,
+        ...(veh ? (veh.bc_ps ? { producto_servicio: veh.bc_ps } : { vehiculo: { modelo: veh.modelo || "", matricula: veh.matricula || "", bastidor: veh.bastidor || "" } }) : {}) };
+      const { data, error } = await sb().functions.invoke("bc-oferta-cliente", { body });
+      let res = data;
+      if (error) { try { res = error.context && (await error.context.json()); } catch (e) {} if (!res) res = { error: error.message }; }
+      return res || { error: "Sin respuesta" };
+    };
+    const preparar = async () => { setSt({ cargando: true }); const r = await llamar(false); setSt(r.error ? { err: r.error } : r.yaEstaba ? { ok: "La oferta ya está a nombre de este cliente." } : { plan: r.resumen }); };
+    const hacer = async () => {
+      setSt({ trabajando: true });
+      const r = await llamar(true);
+      if (r.error) { setSt({ err: r.error }); return; }
+      if (veh && !veh.bc_ps && r.vehiculo && caso.cliente) { // el vehículo nuevo de BC queda en la ficha
+        const nv = (caso.cliente.vehiculos || []).map((v) => (mismoVeh(v, veh) ? { ...asVeh(v), bc_ps: r.vehiculo } : v));
+        await sb().from("crm_clientes").update({ vehiculos: nv }).eq("id", caso.cliente.id);
+      }
+      const msg = { ok: `Hecho: ${doc.no} ya está a nombre de ${r.cliente}${r.vehiculo ? " con el vehículo " + r.vehiculo : ""}. ${(r.lineas || []).length} líneas · ${eur(r.totalDesp)}` + (r.cuadra ? " (igual que antes)." : ` (ANTES ${eur(r.totalAntes)}: revísala en BC).`), aviso: !r.cuadra };
+      setSt(msg); onHecho && onHecho(msg);
+    };
+    const cajita = { background: CH.azul.bg, border: `1px solid ${CH.azul.bd}`, borderRadius: "10px", padding: "10px 12px", fontSize: "13px", margin: "6px 0" };
+    if (st && st.ok) return h("div", { "data-crm-pasar-ok": "1", style: { ...cajita, background: st.aviso ? CH.ambar.bg : CH.verde.bg, borderColor: st.aviso ? CH.ambar.bd : CH.verde.bd } }, st.ok);
+    return h("div", { "data-crm-pasar": doc.no, style: cajita },
+      !st || st.err ? h(React.Fragment, null,
+        h("div", { style: { marginBottom: "8px" } }, "Esta oferta está a nombre de ", h("b", null, doc.cliente_nombre || doc.cliente_no), ". Cuando el cliente acepta, pásala a ", h("b", null, nombreCli(caso.cliente)), " sin cambiar su número: se cambian el cliente y el vehículo y se vuelven a escribir las mismas líneas."),
+        vs.length > 1 ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" } }, vs.map((v, i) => h("button", { key: i, onClick: () => setVi(i), style: i === vi ? btn(T, "p") : btn(T, "s") }, vehTxt(v)))) : null,
+        !vs.length ? h("div", { style: { color: T.warn, marginBottom: "8px" } }, "La ficha del cliente no tiene vehículo: se cambiará solo el cliente (añade el vehículo en su ficha si quieres ponerlo también).") : null,
+        h("button", { "data-crm-pasar-ver": "1", onClick: preparar, style: btn(T, "p") }, "Pasar al cliente real…"),
+        st && st.err ? h("div", { style: { color: T.danger, marginTop: "6px" } }, st.err) : null)
+      : st.cargando ? h("span", { style: { color: T.inkSoft } }, "Leyendo la oferta en BC…")
+      : st.trabajando ? h("span", { style: { color: T.inkSoft } }, "Cambiando el cliente y volviendo a escribir las líneas… (tarda unos segundos)")
+      : h(React.Fragment, null,
+          h("div", { style: { marginBottom: "6px" } }, h("b", null, doc.no), `: ${st.plan.de} → `, h("b", null, st.plan.a), veh ? ` · vehículo ${vehTxt(veh)}${veh.bc_ps ? " (" + veh.bc_ps + ")" : " (se crea en BC)"}` : ""),
+          h("div", { style: { fontSize: "12.5px", marginBottom: "6px" } }, st.plan.lineas.map((l) => h("div", { key: l.Line_No }, `${l.Quantity} × ${l.Description} · ${eur(l.Amount_Including_VAT)}`)), h("div", { style: { fontWeight: 700, marginTop: "2px" } }, `Total ${eur(st.plan.total)}`)),
+          h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "8px" } }, "Antes de tocar nada se guarda una copia de las líneas en la bitácora del caso."),
+          h("div", { style: { display: "flex", gap: "8px" } }, h("button", { "data-crm-pasar-si": "1", onClick: hacer, style: btn(T, "p") }, "Sí, pasarla"), h("button", { onClick: () => setSt(null), style: btn(T) }, "Cancelar"))));
+  }
+
   function CasoPanel({ T, F, caso, bcServ, vinculados, sugerencia, syncAhora, sincronizando, onRefresh, onClose, onSaved, onCliente }) {
+    const [pasado, setPasado] = useState(null); // aviso de «Pasar al cliente real» hecho
     const [altaMsg, setAltaMsg] = useState(null); // null | "trabajando" | { txt, dup }
     const [ofertaBC, setOfertaBC] = useState(false);
     const [ev, setEv] = useState([]);
@@ -1168,6 +1215,9 @@
       h(Row, { T, k: titulo }, h("input", { value: d[campo] || "", onChange: set(campo), placeholder: "nº en BC", style: { ...I, width: "150px", padding: "5px 8px", fontFamily: "'JetBrains Mono', monospace", fontSize: "13px", textAlign: "right" } })),
       doc ? h(React.Fragment, null,
         doc.cliente_no && (!caso.cliente || doc.cliente_no !== caso.cliente.bc_no) ? h(Row, { T, k: "A nombre de (en BC)" }, h(Chip, { c: "ambar" }, doc.cliente_nombre || doc.cliente_no)) : null,
+        doc.tipo === "oferta" && doc.activo && caso.cliente && caso.cliente.bc_no && doc.cliente_no && doc.cliente_no !== caso.cliente.bc_no && !caso.pedido_bc
+          ? h(PasarClienteReal, { key: doc.no + caso.cliente.bc_no, T, caso, doc, onHecho: async (m) => { setPasado(m); if (syncAhora) await syncAhora(); onRefresh && onRefresh(); } }) : null,
+        pasado && doc.tipo === "oferta" ? h("div", { "data-crm-pasar-ok": "1", style: { background: pasado.aviso ? CH.ambar.bg : CH.verde.bg, border: `1px solid ${pasado.aviso ? CH.ambar.bd : CH.verde.bd}`, borderRadius: "10px", padding: "8px 12px", fontSize: "13px", margin: "6px 0" } }, pasado.ok) : null,
         h(Row, { T, k: "Estado en BC" }, doc.activo ? (doc.estado_lanzamiento && doc.tipo === "pedido" ? `${doc.estado || "—"} · ${doc.estado_lanzamiento}` : doc.estado || "—") : (doc.tipo === "oferta" && caso.pedido_bc ? h(Chip, { c: "verde" }, `Convertida en el pedido ${caso.pedido_bc}`) : doc.tipo === "pedido" && caso.factura_bc ? h(Chip, { c: "verde" }, `Facturado: ${caso.factura_bc}`) : h(Chip, null, "Ya no está en BC (convertido o registrado)"))),
         h(Row, { T, k: "Importe" }, `${eur(doc.importe)} · `, h("b", null, `${eur(doc.importe_iva)} IVA incl.`)),
         doc.visto_at ? h("div", { "data-crm-bc-hora": "1", style: { fontSize: "11.5px", color: T.inkSoft, textAlign: "right" } }, `Dato de BC de las ${new Date(doc.visto_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}${(Date.now() - new Date(doc.visto_at)) > 864e5 ? " del " + new Date(doc.visto_at).toLocaleDateString("es-ES") : ""}. Si la acabas de cambiar en BC, pulsa «↻ Actualizar desde BC».`) : null)
