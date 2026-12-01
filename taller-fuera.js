@@ -8,7 +8,7 @@
 (function () {
   if (!window.React || !window.AcllarCRM || !window.AcllarCRM._ui) return;
   const U = window.AcllarCRM._ui;
-  const { h, CH, Chip, btn, inp, Lbl, Box, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, nombreCli, normMat, asVeh, vehTxt,
+  const { h, CH, Chip, btn, inp, Lbl, Box, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, nombreCli, normMat, asVeh, vehTxt, vehDeBC,
     buscarClientes, ResultadoCliente, qSafe, NombreLink, ChipNueva, esNueva, toLocalInput, fromLocalInput } = U;
   const { useState, useEffect, useRef } = React;
 
@@ -161,8 +161,15 @@
     useEffect(() => { clearTimeout(t.current); if (sel || origen !== "cliente" || qSafe(q).length < 2) { setRes([]); return; } t.current = setTimeout(async () => { try { setRes(await buscarClientes(q)); } catch (e) {} }, 300); }, [q, sel, origen]);
     const cliCRM = sel && sel.tipo === "crm" ? sel.c : null;
     const ab = useAbiertos(cliCRM && cliCRM.id);
-    const vsCli = cliCRM ? (cliCRM.vehiculos || []).map(asVeh).filter((x) => x.modelo || x.matricula) : [];
-    useEffect(() => { setEnl({ caso_id: null, garantia_id: null }); setVi(vsCli.length === 1 ? 0 : -1); }, [sel]);
+    // Vehículos del cliente: los de su ficha del CRM y los que tiene en BC (productos de servicio), como en Casos y Garantías
+    const noBC = sel ? (sel.tipo === "crm" ? sel.c.bc_no : sel.bc.no) : null;
+    const [vehBC, setVehBC] = useState([]);
+    useEffect(() => { let vivo = true; setVehBC([]); if (!noBC) return;
+      sb().from("bc_productos_servicio").select("*").eq("cliente_no", noBC).eq("activo", true).then(({ data }) => { if (vivo) setVehBC(data || []); }); return () => { vivo = false; }; }, [noBC]);
+    const own = cliCRM ? (cliCRM.vehiculos || []).map(asVeh).filter((x) => x.modelo || x.matricula) : [];
+    const vsCli = [...own, ...vehBC.filter((p) => !own.some((v) => v.bc_ps === p.no || (normMat(v.matricula) && normMat(v.matricula) === normMat(p.serie)))).map(vehDeBC)];
+    useEffect(() => { setEnl({ caso_id: null, garantia_id: null }); setVi(-1); }, [sel]);
+    useEffect(() => { setVi(vsCli.length === 1 ? 0 : -1); }, [sel, vsCli.length]); // con un solo vehículo, ya elegido
     const flotaF = (flota || []).filter((x) => !qf.trim() || [x.id, x.model, x.plate, x.brand].join(" ").toLowerCase().includes(qf.trim().toLowerCase())).slice(0, 12);
     const setDd = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
     const setVv = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
@@ -184,7 +191,7 @@
             else { const b = sel.bc; const ins = await sb().from("crm_clientes").insert({ bc_no: b.no, nombre: b.nombre || "(sin nombre)", telefono: b.telefono, movil: b.movil || null, email: b.email, direccion: b.direccion, cp: b.cp, ciudad: b.ciudad, provincia: b.provincia, nif: b.nif }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; } }
           const veh = vi >= 0 && vsCli[vi] ? vsCli[vi] : v;
           if (!String(veh.modelo || "").trim() && !String(veh.matricula || "").trim()) throw new Error("Indica el vehículo (modelo o matrícula).");
-          row = { ...row, cliente_id: clienteId, vehiculo: { modelo: String(veh.modelo || "").trim(), matricula: normMat(veh.matricula), bastidor: normMat(veh.bastidor) } };
+          row = { ...row, cliente_id: clienteId, vehiculo: { modelo: String(veh.modelo || "").trim(), matricula: normMat(veh.matricula), bastidor: normMat(veh.bastidor), ...(veh.bc_ps ? { bc_ps: veh.bc_ps } : {}) } };
         } else {
           if (!v.modelo.trim() && !v.matricula.trim()) throw new Error("Indica el vehículo (modelo o matrícula).");
           row = { ...row, vehiculo: { modelo: v.modelo.trim(), matricula: normMat(v.matricula), bastidor: normMat(v.bastidor) } };
@@ -208,6 +215,7 @@
             sel ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", background: T.bg, borderRadius: "10px", padding: "10px 12px" } }, h("b", null, sel.tipo === "crm" ? nombreCli(sel.c) : sel.bc.nombre), h("button", { onClick: () => setSel(null), style: btn(T, "s") }, "Cambiar"))
               : h(React.Fragment, null, h("input", { type: "search", value: q, onChange: (e) => setQ(e.target.value), "aria-label": "Buscar cliente", placeholder: "Nombre, teléfono, email, NIF o matrícula (busca en el CRM y en BC)", style: I }),
                 res.length ? h("div", { style: { border: `1px solid ${T.border}`, borderRadius: "10px", overflow: "hidden" } }, res.map((r) => h(ResultadoCliente, { key: r.k, T, r, cta: "Usar", onPick: setSel }))) : null),
+            sel && vsCli.length ? h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Vehículos de este cliente") : null,
             sel && vsCli.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } }, vsCli.map((x, i) => h("button", { key: i, "data-fuera-vehcli": i, onClick: () => setVi(i), style: vi === i ? btn(T, "p") : btn(T, "s") }, vehTxt(x))),
               h("button", { onClick: () => setVi(-1), style: vi === -1 ? btn(T, "p") : btn(T, "s") }, "Otro vehículo")) : null,
             sel && (vi === -1 || !vsCli.length) ? h("div", { style: { display: "grid", gridTemplateColumns: "1.4fr 1fr 1.4fr", gap: "8px" } },
