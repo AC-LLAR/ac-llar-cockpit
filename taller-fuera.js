@@ -89,6 +89,13 @@
     const [lista, setLista] = useState([]); const [cargando, setCargando] = useState(true); const [error, setError] = useState("");
     const [vista, setVista] = useState("fuera"); const [taller, setTaller] = useState(""); const [txt, setTxt] = useState("");
     const [abierto, setAbierto] = useState(null); const [nuevo, setNuevo] = useState(false); const [fichaId, setFichaId] = useState(null);
+    const [hecho, setHecho] = useState(null); // { f, txt } tras «YA VOLVIÓ», con opción de deshacer
+    const yaVolvio = async (e, f) => { e.stopPropagation();
+      const { error } = await sb().from("vehiculos_fuera").update({ estado: "vuelto", vuelto_at: hoyISO() }).eq("id", f.id);
+      setHecho(error ? { txt: "No se pudo marcar: " + error.message, err: true } : { f, txt: `${vehDe(f)} ha vuelto de ${f.taller} (hoy). Pasa a «Vueltos».` }); cargar(); };
+    const deshacer = async () => { const f = hecho && hecho.f; if (!f) return;
+      const { error } = await sb().from("vehiculos_fuera").update({ estado: "fuera", vuelto_at: null }).eq("id", f.id);
+      setHecho(error ? { txt: "No se pudo deshacer: " + error.message, err: true } : null); cargar(); };
     const rol = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
     const sinAcceso = rol && rol !== "admin" && rol !== "comercial";
     const cargar = async () => {
@@ -121,11 +128,14 @@
         h("button", { onClick: () => setTaller(""), style: !taller ? btn(T, "p") : btn(T, "s") }, `Todos (${base.length})`),
         talleresVista.map((t) => h("button", { key: t, "data-fuera-filtro-taller": t, onClick: () => setTaller(t), style: taller === t ? btn(T, "p") : btn(T, "s") }, `${t} (${base.filter((f) => f.taller === t).length})`))) : null,
       error ? h("div", { style: { color: T.danger, fontSize: "13px" } }, error) : null,
+      hecho ? h("div", { "data-fuera-hecho": "1", style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", background: hecho.err ? CH.rojo.bg : CH.verde.bg, border: `1px solid ${hecho.err ? CH.rojo.bd : CH.verde.bd}`, borderRadius: "10px", padding: "8px 12px", fontSize: "13.5px" } },
+        h("span", null, hecho.txt), hecho.f ? h("button", { "data-fuera-deshacer": "1", onClick: deshacer, style: btn(T, "s") }, "Deshacer") : null,
+        h("button", { onClick: () => setHecho(null), "aria-label": "Cerrar aviso", style: { marginLeft: "auto", border: "none", background: "transparent", cursor: "pointer", fontSize: "18px", color: T.inkSoft } }, "×")) : null,
       cargando ? h("div", { style: { color: T.inkFaint, fontSize: "13px" } }, "Cargando…")
         : !filas.length ? h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.inkSoft } },
             vista === "fuera" ? "No hay ningún vehículo fuera del taller. Pulsa «+ Vehículo fuera» cuando salga uno." : vista === "vueltos" ? "Todavía no ha vuelto ninguno." : "No hay registros anulados.")
-        : h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", overflowX: "auto" } }, h("table", { style: { width: "100%", borderCollapse: "collapse", minWidth: "980px" } },
-          h("thead", null, h("tr", null, ["Vehículo", "Taller", vista === "fuera" ? "Fuera desde" : "Salió → volvió", "Por qué fue", "Estado actual", "Último contacto"].map((x) => h("th", { key: x, style: th }, x)))),
+        : h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", overflowX: "auto" } }, h("table", { style: { width: "100%", borderCollapse: "collapse", minWidth: "1080px" } },
+          h("thead", null, h("tr", null, ["Vehículo", "Taller", vista === "fuera" ? "Fuera desde" : "Salió → volvió", "Por qué fue", "Estado actual", "Último contacto", ...(vista === "fuera" ? [""] : [])].map((x) => h("th", { key: x, style: th }, x)))),
           h("tbody", null, filas.map((f) => { const av = conAviso(f), sc = sinContacto(f);
             return h("tr", { key: f.id, "data-fuera-fila": vehDe(f), className: "acl-fila" + (esNueva(f) ? " acl-es-nueva" : ""), onClick: () => setAbierto(f.id), style: { cursor: "pointer", background: av ? CH.ambar.bg : undefined } },
               h("td", { style: { ...td, position: "relative" } }, esNueva(f) ? h(ChipNueva, { x: f }) : null, h("div", { style: { fontWeight: 800 } }, vehDe(f)),
@@ -140,7 +150,9 @@
                   h("div", { style: { fontWeight: 700 } }, fFechaHora(f.ultimo_contacto_at), h("span", { style: { fontWeight: 400, color: T.inkSoft } }, ` · ${viaLbl(f.ultimo_contacto_via)}${f.ultimo_contacto_con ? " con " + f.ultimo_contacto_con : ""}`)),
                   h("div", { style: { fontSize: "12.5px" } }, corto(f.ultimo_contacto_txt, 100)))
                   : h("span", { style: { color: T.inkSoft } }, "Sin contactos todavía"),
-                av ? h("div", { style: { marginTop: "4px" } }, h(Chip, { c: "ambar" }, `${sc} días sin contacto`)) : null)); })))),
+                av ? h("div", { style: { marginTop: "4px" } }, h(Chip, { c: "ambar" }, `${sc} días sin contacto`)) : null),
+              vista === "fuera" ? h("td", { style: { ...td, verticalAlign: "middle", whiteSpace: "nowrap" } },
+                h("button", { "data-fuera-ya-volvio": vehDe(f), onClick: (e) => yaVolvio(e, f), title: "Marcar que ha vuelto hoy (se puede deshacer)", style: { ...btn(T, "p"), background: CH.verde.fg, borderColor: CH.verde.fg, fontSize: "12.5px" } }, "✓ YA VOLVIÓ")) : null); })))),
       nuevo ? h(NuevoFuera, { T, F, flota, onClose: () => setNuevo(false), onCreated: (f) => { setNuevo(false); cargar(); setAbierto(f.id); } }) : null,
       abierto ? h(FichaFuera, { T, F, id: abierto, onClose: () => { setAbierto(null); cargar(); }, onChanged: cargar, onCliente: setFichaId }) : null,
       fichaId && window.AcllarGarantias && window.AcllarGarantias.FichaCliente ? h(window.AcllarGarantias.FichaCliente, { T, F, id: fichaId, onClose: () => setFichaId(null), onChanged: cargar }) : null);
