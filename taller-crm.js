@@ -1075,45 +1075,79 @@
   }
   // Oferta hecha a «Clientes Varios» con vehículo genérico → pasarla al cliente real SIN cambiar su número.
   // BC borra las líneas al cambiar el cliente; la función bc-oferta-cliente guarda antes una copia (en la bitácora) y las vuelve a escribir.
-  function PasarClienteReal({ T, caso, doc, onHecho }) {
+  function PasarClienteReal({ T, caso, doc, onHecho, onCliente }) {
+    const cli = caso.cliente;
     const [st, setSt] = useState(null);
-    const vs = ((caso.cliente && caso.cliente.vehiculos) || []).map(asVeh).filter((v) => v.modelo || v.bc_ps);
+    const [bcNo, setBcNo] = useState(cli.bc_no || null);
+    const [vsBD, setVsBD] = useState(null); // vehículos releídos tras el alta (ya con su nº de BC)
+    const lista = (x) => (x || []).map(asVeh).filter((v) => v.modelo || v.bc_ps);
+    const vs = lista(vsBD || cli.vehiculos);
     const matCaso = normMat(caso.vehiculo);
     const [vi, setVi] = useState(() => { const i = vs.findIndex((v) => normMat(v.matricula) && matCaso.includes(normMat(v.matricula))); return i >= 0 ? i : 0; });
-    const veh = vs[vi];
-    const llamar = async (ejecutar) => {
-      const body = { oferta: doc.no, cliente_no: caso.cliente.bc_no, caso_id: caso.id, ejecutar,
+    const llamar = async (ejecutar, no, veh) => {
+      const body = { oferta: doc.no, cliente_no: no, caso_id: caso.id, ejecutar,
         ...(veh ? (veh.bc_ps ? { producto_servicio: veh.bc_ps } : { vehiculo: { modelo: veh.modelo || "", matricula: veh.matricula || "", bastidor: veh.bastidor || "" } }) : {}) };
       const { data, error } = await sb().functions.invoke("bc-oferta-cliente", { body });
       let res = data;
       if (error) { try { res = error.context && (await error.context.json()); } catch (e) {} if (!res) res = { error: error.message }; }
       return res || { error: "Sin respuesta" };
     };
-    const preparar = async () => { setSt({ cargando: true }); const r = await llamar(false); setSt(r.error ? { err: r.error } : r.yaEstaba ? { ok: "La oferta ya está a nombre de este cliente." } : { plan: r.resumen }); };
-    const hacer = async () => {
-      setSt({ trabajando: true });
-      const r = await llamar(true);
-      if (r.error) { setSt({ err: r.error }); return; }
-      if (veh && !veh.bc_ps && r.vehiculo && caso.cliente) { // el vehículo nuevo de BC queda en la ficha
-        const nv = (caso.cliente.vehiculos || []).map((v) => (mismoVeh(v, veh) ? { ...asVeh(v), bc_ps: r.vehiculo } : v));
-        await sb().from("crm_clientes").update({ vehiculos: nv }).eq("id", caso.cliente.id);
+    // 1) Si el cliente no está en BC, se da de alta (con sus vehículos y control de duplicados); 2) se lee la oferta y se enseña el resumen.
+    const preparar = async (forzar) => {
+      let no = bcNo, vlist = vs, alta = "";
+      if (!no) {
+        setSt({ cargando: "Dando de alta el cliente y su vehículo en BC…" });
+        const res = await enviarABC(cli.id, !!forzar);
+        if (res.duplicados) { setSt({ dup: res.duplicados }); return; }
+        if (!res.ok) { setSt({ err: "No se pudo dar de alta el cliente en BC: " + (res.error || "error") }); return; }
+        const { data } = await sb().from("crm_clientes").select("bc_no,vehiculos").eq("id", cli.id).single();
+        no = (data && data.bc_no) || res.bc_no; vlist = lista(data && data.vehiculos);
+        setBcNo(no); setVsBD(data && data.vehiculos);
+        alta = `Cliente dado de alta en BC como ${no}.` + (res.vehiculos && res.vehiculos.length ? " " + res.vehiculos.join(" · ") + "." : "");
       }
-      const msg = { ok: `Hecho: ${doc.no} ya está a nombre de ${r.cliente}${r.vehiculo ? " con el vehículo " + r.vehiculo : ""}. ${(r.lineas || []).length} líneas · ${eur(r.totalDesp)}` + (r.cuadra ? " (igual que antes)." : ` (ANTES ${eur(r.totalAntes)}: revísala en BC).`), aviso: !r.cuadra };
+      setSt({ cargando: "Leyendo la oferta en BC…", alta });
+      const veh = vlist[vi] || vlist[0];
+      const r = await llamar(false, no, veh);
+      setSt(r.error ? { err: r.error, alta } : r.yaEstaba ? { ok: "La oferta ya está a nombre de este cliente." } : { plan: r.resumen, no, veh, alta });
+    };
+    const hacer = async () => {
+      const { no, veh, alta } = st;
+      setSt({ trabajando: true, alta });
+      const r = await llamar(true, no, veh);
+      if (r.error) { setSt({ err: r.error, alta }); return; }
+      if (veh && !veh.bc_ps && r.vehiculo) { // el vehículo nuevo de BC queda en la ficha
+        const { data } = await sb().from("crm_clientes").select("vehiculos").eq("id", cli.id).single();
+        const nv = ((data && data.vehiculos) || []).map((v) => (mismoVeh(v, veh) ? { ...asVeh(v), bc_ps: r.vehiculo } : v));
+        await sb().from("crm_clientes").update({ vehiculos: nv }).eq("id", cli.id);
+      }
+      const msg = { ok: (alta ? alta + " " : "") + `Hecho: ${doc.no} ya está a nombre de ${r.cliente}${r.vehiculo ? " con el vehículo " + r.vehiculo : ""}. ${(r.lineas || []).length} líneas · ${eur(r.totalDesp)}` + (r.cuadra ? " (igual que antes)." : ` (ANTES ${eur(r.totalAntes)}: revísala en BC).`), aviso: !r.cuadra };
       setSt(msg); onHecho && onHecho(msg);
     };
     const cajita = { background: CH.azul.bg, border: `1px solid ${CH.azul.bd}`, borderRadius: "10px", padding: "10px 12px", fontSize: "13px", margin: "6px 0" };
     if (st && st.ok) return h("div", { "data-crm-pasar-ok": "1", style: { ...cajita, background: st.aviso ? CH.ambar.bg : CH.verde.bg, borderColor: st.aviso ? CH.ambar.bd : CH.verde.bd } }, st.ok);
+    const altaTxt = st && st.alta ? h("div", { style: { color: T.ok, marginBottom: "6px" } }, st.alta) : null;
     return h("div", { "data-crm-pasar": doc.no, style: cajita },
-      !st || st.err ? h(React.Fragment, null,
-        h("div", { style: { marginBottom: "8px" } }, "Esta oferta está a nombre de ", h("b", null, doc.cliente_nombre || doc.cliente_no), ". Cuando el cliente acepta, pásala a ", h("b", null, nombreCli(caso.cliente)), " sin cambiar su número: se cambian el cliente y el vehículo y se vuelven a escribir las mismas líneas."),
+      st && st.dup ? h(React.Fragment, null,
+          h("div", { style: { marginBottom: "6px" } }, "En BC ya hay clientes que coinciden con este (teléfono, email o NIF):"),
+          st.dup.map((x) => h("div", { key: x.no, style: { fontSize: "12.5px" } }, h("b", { style: { fontFamily: "'JetBrains Mono', monospace" } }, x.no), ` · ${x.nombre || ""}`, [x.telefono, x.movil, x.email, x.ciudad].filter(Boolean).length ? " · " + [x.telefono, x.movil, x.email, x.ciudad].filter(Boolean).join(" · ") : "")),
+          h("div", { style: { fontSize: "12.5px", color: T.inkSoft, margin: "6px 0 8px" } }, "Si es el mismo, vincúlalo desde su ficha («Ya existe en BC: vincular») y vuelve aquí. Si es otro, créalo igualmente."),
+          h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+            onCliente ? h("button", { "data-crm-pasar-ficha": "1", onClick: () => onCliente(cli.id), style: btn(T, "p") }, "Abrir la ficha del cliente") : null,
+            h("button", { "data-crm-pasar-forzar": "1", onClick: () => preparar(true), style: btn(T) }, "Es otro: crearlo igualmente"),
+            h("button", { onClick: () => setSt(null), style: btn(T) }, "Cancelar")))
+      : !st || st.err ? h(React.Fragment, null,
+        altaTxt,
+        h("div", { style: { marginBottom: "8px" } }, "Esta oferta está a nombre de ", h("b", null, doc.cliente_nombre || doc.cliente_no), ". Cuando el cliente acepte, revisa sus datos y su vehículo en la ficha y pásala a ", h("b", null, nombreCli(cli)), " sin cambiar su número",
+          bcNo ? ": se cambian el cliente y el vehículo y se vuelven a escribir las mismas líneas." : ": primero se da de alta en BC con su vehículo, y luego se cambian el cliente y el vehículo de la oferta y se vuelven a escribir las mismas líneas."),
         vs.length > 1 ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" } }, vs.map((v, i) => h("button", { key: i, onClick: () => setVi(i), style: i === vi ? btn(T, "p") : btn(T, "s") }, vehTxt(v)))) : null,
         !vs.length ? h("div", { style: { color: T.warn, marginBottom: "8px" } }, "La ficha del cliente no tiene vehículo: se cambiará solo el cliente (añade el vehículo en su ficha si quieres ponerlo también).") : null,
-        h("button", { "data-crm-pasar-ver": "1", onClick: preparar, style: btn(T, "p") }, "Pasar al cliente real…"),
+        h("button", { "data-crm-pasar-ver": "1", onClick: () => preparar(false), style: btn(T, "p") }, bcNo ? "Pasar al cliente real…" : "Dar de alta en BC y pasar al cliente real…"),
         st && st.err ? h("div", { style: { color: T.danger, marginTop: "6px" } }, st.err) : null)
-      : st.cargando ? h("span", { style: { color: T.inkSoft } }, "Leyendo la oferta en BC…")
-      : st.trabajando ? h("span", { style: { color: T.inkSoft } }, "Cambiando el cliente y volviendo a escribir las líneas… (tarda unos segundos)")
+      : st.cargando ? h(React.Fragment, null, altaTxt, h("span", { style: { color: T.inkSoft } }, st.cargando))
+      : st.trabajando ? h(React.Fragment, null, altaTxt, h("span", { style: { color: T.inkSoft } }, "Cambiando el cliente y volviendo a escribir las líneas… (tarda unos segundos)"))
       : h(React.Fragment, null,
-          h("div", { style: { marginBottom: "6px" } }, h("b", null, doc.no), `: ${st.plan.de} → `, h("b", null, st.plan.a), veh ? ` · vehículo ${vehTxt(veh)}${veh.bc_ps ? " (" + veh.bc_ps + ")" : " (se crea en BC)"}` : ""),
+          altaTxt,
+          h("div", { style: { marginBottom: "6px" } }, h("b", null, doc.no), `: ${st.plan.de} → `, h("b", null, st.plan.a), st.veh ? ` · vehículo ${vehTxt(st.veh)}${st.veh.bc_ps ? " (" + st.veh.bc_ps + ")" : " (se crea en BC)"}` : ""),
           h("div", { style: { fontSize: "12.5px", marginBottom: "6px" } }, st.plan.lineas.map((l) => h("div", { key: l.Line_No }, `${l.Quantity} × ${l.Description} · ${eur(l.Amount_Including_VAT)}`)), h("div", { style: { fontWeight: 700, marginTop: "2px" } }, `Total ${eur(st.plan.total)}`)),
           h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "8px" } }, "Antes de tocar nada se guarda una copia de las líneas en la bitácora del caso."),
           h("div", { style: { display: "flex", gap: "8px" } }, h("button", { "data-crm-pasar-si": "1", onClick: hacer, style: btn(T, "p") }, "Sí, pasarla"), h("button", { onClick: () => setSt(null), style: btn(T) }, "Cancelar"))));
@@ -1215,8 +1249,8 @@
       h(Row, { T, k: titulo }, h("input", { value: d[campo] || "", onChange: set(campo), placeholder: "nº en BC", style: { ...I, width: "150px", padding: "5px 8px", fontFamily: "'JetBrains Mono', monospace", fontSize: "13px", textAlign: "right" } })),
       doc ? h(React.Fragment, null,
         doc.cliente_no && (!caso.cliente || doc.cliente_no !== caso.cliente.bc_no) ? h(Row, { T, k: "A nombre de (en BC)" }, h(Chip, { c: "ambar" }, doc.cliente_nombre || doc.cliente_no)) : null,
-        doc.tipo === "oferta" && doc.activo && caso.cliente && caso.cliente.bc_no && doc.cliente_no && doc.cliente_no !== caso.cliente.bc_no && !caso.pedido_bc
-          ? h(PasarClienteReal, { key: doc.no + caso.cliente.bc_no, T, caso, doc, onHecho: async (m) => { setPasado(m); if (syncAhora) await syncAhora(); onRefresh && onRefresh(); } }) : null,
+        doc.tipo === "oferta" && doc.activo && caso.cliente && doc.cliente_no && doc.cliente_no !== caso.cliente.bc_no && !caso.pedido_bc
+          ? h(PasarClienteReal, { key: doc.no + (caso.cliente.bc_no || ""), T, caso, doc, onCliente, onHecho: async (m) => { setPasado(m); if (syncAhora) await syncAhora(); onRefresh && onRefresh(); } }) : null,
         pasado && doc.tipo === "oferta" ? h("div", { "data-crm-pasar-ok": "1", style: { background: pasado.aviso ? CH.ambar.bg : CH.verde.bg, border: `1px solid ${pasado.aviso ? CH.ambar.bd : CH.verde.bd}`, borderRadius: "10px", padding: "8px 12px", fontSize: "13px", margin: "6px 0" } }, pasado.ok) : null,
         h(Row, { T, k: "Estado en BC" }, doc.activo ? (doc.estado_lanzamiento && doc.tipo === "pedido" ? `${doc.estado || "—"} · ${doc.estado_lanzamiento}` : doc.estado || "—") : (doc.tipo === "oferta" && caso.pedido_bc ? h(Chip, { c: "verde" }, `Convertida en el pedido ${caso.pedido_bc}`) : doc.tipo === "pedido" && caso.factura_bc ? h(Chip, { c: "verde" }, `Facturado: ${caso.factura_bc}`) : h(Chip, null, "Ya no está en BC (convertido o registrado)"))),
         h(Row, { T, k: "Importe" }, `${eur(doc.importe)} · `, h("b", null, `${eur(doc.importe_iva)} IVA incl.`)),
