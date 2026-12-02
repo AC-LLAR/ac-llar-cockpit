@@ -1250,6 +1250,7 @@
       doc ? h(React.Fragment, null,
         doc.cliente_no && (!caso.cliente || doc.cliente_no !== caso.cliente.bc_no) ? h(Row, { T, k: "A nombre de (en BC)" }, h(Chip, { c: "ambar" }, doc.cliente_nombre || doc.cliente_no)) : null,
         doc.tipo === "oferta" && doc.activo && caso.cliente && doc.cliente_no && doc.cliente_no !== caso.cliente.bc_no && !caso.pedido_bc
+          && (doc.cliente_no === "C00074" || /clientes\s+varios/i.test(doc.cliente_nombre || "")) // solo ofertas hechas a «Clientes Varios»
           ? h(PasarClienteReal, { key: doc.no + (caso.cliente.bc_no || ""), T, caso, doc, onCliente, onHecho: async (m) => { setPasado(m); if (syncAhora) await syncAhora(); onRefresh && onRefresh(); } }) : null,
         pasado && doc.tipo === "oferta" ? h("div", { "data-crm-pasar-ok": "1", style: { background: pasado.aviso ? CH.ambar.bg : CH.verde.bg, border: `1px solid ${pasado.aviso ? CH.ambar.bd : CH.verde.bd}`, borderRadius: "10px", padding: "8px 12px", fontSize: "13px", margin: "6px 0" } }, pasado.ok) : null,
         h(Row, { T, k: "Estado en BC" }, doc.activo ? (doc.estado_lanzamiento && doc.tipo === "pedido" ? `${doc.estado || "—"} · ${doc.estado_lanzamiento}` : doc.estado || "—") : (doc.tipo === "oferta" && caso.pedido_bc ? h(Chip, { c: "verde" }, `Convertida en el pedido ${caso.pedido_bc}`) : doc.tipo === "pedido" && caso.factura_bc ? h(Chip, { c: "verde" }, `Facturado: ${caso.factura_bc}`) : h(Chip, null, "Ya no está en BC (convertido o registrado)"))),
