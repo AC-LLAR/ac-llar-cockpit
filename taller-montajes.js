@@ -42,7 +42,7 @@
     entregado_at: "Entregado", motivo_cierre: "Motivo", montaje_sin_pagar: "Montaje sin pagar", cliente_id: "Cliente", descripcion: "Descripción", cantidad: "Cantidad", pieza: "Pieza", montado_at: "Montado",
     mecanicos: "Montado por", desmontado_at: "Desmontado", desmontado_por: "Desmontado por",
     factura_bc: "Factura de venta BC", pedido_venta_bc: "Pedido de venta BC", factura_fecha: "Fecha de factura", factura_total: "Total factura", factura_pagada: "Factura pagada",
-    de_serie: "De serie", codigo: "Código", bc_linea: "Línea BC" };
+    de_serie: "De serie", errores_fabrica: "Errores de fábrica", codigo: "Código", bc_linea: "Línea BC" };
   const eur = (n) => (n == null || isNaN(n) ? "—" : Number(n).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €");
   const vehTxt = (v) => { const x = v || {}; return [x.modelo, x.bastidor ? "Bastidor " + normMat(x.bastidor) : null, x.matricula ? normMat(x.matricula) : null].filter(Boolean).join(" · ") || "—"; };
   const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -54,12 +54,28 @@
     return { total: act.length, montados: mont.length, desmontar: desm.length, pendientes: act.length - mont.length + desm.length,
       porPedir: act.filter((x) => !x.montado_at && x.pieza === "por_pedir").length, pedidas: act.filter((x) => !x.montado_at && x.pieza === "pedida").length };
   }
+  // Notas de errores que vinieron de fábrica y pueden retrasar el montaje (las ve el comercial; los cambios quedan en el historial).
+  function ErroresFabrica({ T, m, upd, trab }) {
+    const [txt, setTxt] = useState(m.errores_fabrica || "");
+    useEffect(() => { setTxt(m.errores_fabrica || ""); }, [m.errores_fabrica]);
+    const cambiado = txt.trim() !== String(m.errores_fabrica || "").trim();
+    const hay = !!String(m.errores_fabrica || "").trim();
+    return h(Box, { T, tone: hay ? "ambar" : null },
+      h(Lbl, { T }, "Errores de fábrica (pueden retrasar el montaje)"),
+      h("textarea", { "data-vn-errores": "1", "aria-label": "Errores de fábrica", rows: 3, value: txt, onChange: (e) => setTxt(e.target.value),
+        placeholder: "p. ej. Ventana trasera rayada de fábrica: Benimar manda otra; falta el cableado del toldo", style: { ...inp(T), resize: "vertical" } }),
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "6px", gap: "8px" } },
+        h("span", { style: { fontSize: "12px", color: T.inkSoft } }, hay && m.updated_at ? "El comercial lo ve en el expediente y en el tablero." : "Apunta aquí lo que venga mal de fábrica."),
+        h("button", { "data-vn-errores-ok": "1", disabled: trab || !cambiado, onClick: () => upd({ errores_fabrica: txt.trim() || null }, "Errores de fábrica guardados."), style: btn(T, cambiado ? "p" : "s") }, "Guardar")));
+  }
+
   function avisos(m, xs) {
     const out = [], p = progreso(xs);
     if (est(m.estado).fin) return out;
     const d = diasHasta(m.fecha_entrega);
     if (d != null && m.estado !== "listo") { if (d < 0) out.push({ c: "rojo", t: `Entrega vencida hace ${-d} d` }); else if (d <= 5) out.push({ c: "ambar", t: d === 0 ? "Se entrega hoy" : `Entrega en ${d} d` }); }
     if (m.montaje_sin_pagar && !m.pagado_at) out.push({ c: "rojo", t: "Montando sin pagar" });
+    if (String(m.errores_fabrica || "").trim()) out.push({ c: "ambar", t: "Errores de fábrica" });
     if (p.porPedir) out.push({ c: m.estado === "senado" ? "gris" : "ambar", t: `${p.porPedir} pieza${p.porPedir > 1 ? "s" : ""} por pedir` });
     if (p.pedidas && ["pagado", "en_montaje"].includes(m.estado)) out.push({ c: "ambar", t: `${p.pedidas} pieza${p.pedidas > 1 ? "s" : ""} sin llegar` });
     const nuevos = xs.filter((x) => x.estado === "activo" && !x.montado_at && esNuevo(m, x, xs)).length;
@@ -395,6 +411,8 @@
               h("button", { onClick: async () => { await anotar(m, "Expediente reabierto."); upd({ estado: m.pagado_at ? "en_montaje" : "senado", motivo_cierre: null }, "Reabierto."); }, style: btn(T, "s") }, "Reabrir")),
           msg ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: /^No se|Indica/.test(msg) ? T.danger : T.ok } }, msg) : null),
 
+        h(ErroresFabrica, { T, m, upd, trab }),
+
         // ---- extras
         h(Box, { T }, h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" } }, h(Lbl, { T }, `Extras a montar (${p.total})`), h("div", { style: { width: "220px" } }, h(Barra, { T, p }))),
           !puedeMontar && !s.fin ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "6px" } }, m.estado === "senado" ? "Se podrán marcar como montados cuando el vehículo esté pagado (o se autorice empezar sin pagar)." : m.estado === "pagado" ? "Pulsa “Empezar montaje” para ir marcando lo que se monta." : "Si añades o mandas desmontar algo, el expediente vuelve a montaje.") : null,
@@ -410,9 +428,13 @@
                 x.montado_at ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `Montado por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
               h("td", { style: { ...td, width: "150px" } }, x.montado_at || x.estado !== "activo" ? (x.pieza !== "no_necesita" ? h("span", { style: { fontSize: "12px", color: T.inkSoft } }, (PIEZA.find((q) => q[0] === x.pieza) || ["", ""])[1]) : null)
                 : h("select", { value: x.pieza, disabled: s.fin, "aria-label": `Pieza: ${x.descripcion}`, onChange: async (e) => { await updX(x.id, { pieza: e.target.value }); cargar(); onChanged && onChanged(); }, style: { ...I, padding: "4px 6px", fontSize: "12.5px", borderColor: x.pieza === "por_pedir" ? CH.ambar.bd : x.pieza === "pedida" ? CH.azul.bd : T.borderHi } }, PIEZA.map(([k, l]) => h("option", { key: k, value: k }, l)))),
-              h("td", { style: { ...td, width: "120px", textAlign: "right" } }, s.fin ? null : x.estado === "desmontar"
+              h("td", { style: { ...td, width: "250px", textAlign: "right", whiteSpace: "nowrap" } }, s.fin ? (x.montado_at ? h(Chip, { c: "verde" }, "✓ MONTADO") : null) : x.estado === "desmontar"
                 ? h("button", { "data-vn-desmontado": x.descripcion, onClick: () => setDesmontando(x.id), style: { ...btn(T, "s"), fontSize: "11.5px" } }, "Desmontado")
-                : h("button", { "data-vn-quitar": x.descripcion, onClick: () => quitar(x), style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar"))),
+                : h(React.Fragment, null,
+                    x.montado_at ? h("span", { "data-vn-montado-ok": x.descripcion, title: "Pulsa para desmarcar", onClick: () => desmarcar(x), style: { cursor: "pointer", marginRight: "8px" } }, h(Chip, { c: "verde" }, "✓ MONTADO"))
+                      : h("button", { "data-vn-ya-montado": x.descripcion, disabled: !puedeMontar, title: puedeMontar ? "Marcar como montado (eliges quién lo montó)" : "Se puede marcar cuando el expediente esté en montaje",
+                          onClick: () => setMontando(montando === x.id ? null : x.id), style: { ...btn(T, "p"), fontSize: "11.5px", marginRight: "8px", ...(puedeMontar ? { background: CH.verde.fg, borderColor: CH.verde.fg } : { opacity: 0.45 }) } }, "✓ YA MONTADO"),
+                    h("button", { "data-vn-quitar": x.descripcion, onClick: () => quitar(x), style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar")))),
             montando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], onOk: (mecs) => marcarMontado(x, mecs), onCancel: () => setMontando(null) }))) : null,
             desmontando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], ok: "Marcar desmontado", onOk: (mecs) => marcarDesmontado(x, mecs), onCancel: () => setDesmontando(null) }))) : null)))) : h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Sin extras."),
           m.de_serie ? h("div", { "data-vn-serie": "1", style: { marginTop: "10px", fontSize: "12.5px", color: T.inkSoft, background: T.bg, borderRadius: "8px", padding: "8px 10px" } },
