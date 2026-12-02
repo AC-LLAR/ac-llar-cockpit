@@ -81,7 +81,7 @@
   const est = (k) => E[k] || { l: k || "—", f: "consulta", c: "gris", sig: [] };
   const FASES = [["consulta", "Consulta"], ["presupuesto", "Presupuesto"], ["piezas", "Piezas"], ["cita", "Cita"], ["retirar", "Para retirar o enviado"]];
   const RECORRIDO = ["consulta", "presupuesto", "piezas", "cita", "retirar"];
-  const CAMPOS = { movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
+  const CAMPOS = { sin_bc: "Cobro sin documento de BC", cobro_metodo: "Forma de pago", cobro_concepto: "Concepto del cobro", movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
     garantia_100: "100 % garantía", senal_importe: "Señal / pagado a cuenta", senal_comprobante_at: "Comprobante", senal_aviso_at: "Aviso a contabilidad", garantia_fabricante: "Fabricante",
     garantia_reclamacion: "Nº reclamación", garantia_ultimo_contacto: "Último contacto fabricante", garantia_resultado: "Resultado garantía", garantia_cubre: "Cubre", garantia_no_cubre: "No cubre",
     piezas_previstas: "Llegada de piezas", cita_at: "Cita", cerrado_at: "Cerrado", motivo_cierre: "Motivo de cierre", archivado: "Archivado", rama: "Rama", vehiculo: "Vehículo",
@@ -782,7 +782,7 @@
             h("td", { style: td }, h(NombreLink, { c: c.cliente, onCliente }), h(ChipCli, { c: c.cliente }), h("div", { style: { color: T.inkSoft, fontSize: "12.5px" } }, c.vehiculo || "—")),
             h("td", { style: { ...td, maxWidth: "200px" } }, h(CeldaClave, { T, valor: c.clave, tabla: "crm_casos", id: c.id })),
             h("td", { style: td }, lblTipos(c.tipo)),
-            h("td", { style: td }, h(Chip, { c: s.c }, s.l), c.pagado_at ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "verde" }, "💶 Pagado")) : null, c.factura_bc ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "azul", title: `Factura de servicio ${c.factura_bc}` }, "🧾 Facturado")) : null, s.fin && c.motivo_cierre ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "4px", maxWidth: "240px" } }, c.motivo_cierre) : null),
+            h("td", { style: td }, h(Chip, { c: s.c }, s.l), c.pagado_at ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "verde" }, c.sin_bc ? "💶 Cobrado sin BC" : "💶 Pagado")) : null, c.factura_bc ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "azul", title: `Factura de servicio ${c.factura_bc}` }, "🧾 Facturado")) : null, s.fin && c.motivo_cierre ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "4px", maxWidth: "240px" } }, c.motivo_cierre) : null),
             h("td", { style: td }, pz ? pz.accion : h("span", { style: { color: T.inkFaint } }, "—"), h("div", { style: { color: T.inkSoft, fontSize: "12px" } }, pz ? `${PELOTA[pz.pel]}${c.responsable && pz.pel === "nos" ? " · " + c.responsable : ""}` : "")),
             h("td", { style: td }, doc ? h(React.Fragment, null, h("span", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, doc.no), h("div", { style: { color: T.inkSoft, fontSize: "12px" } }, `${doc.tipo === "oferta" ? "Oferta" : "Pedido"} · ${eur(doc.importe_iva)}`))
               : c.garantia_100 ? h("span", { style: { color: T.inkSoft, fontSize: "12.5px" } }, "100 % garantía") : h("span", { style: { color: T.inkFaint } }, "—"),
@@ -804,7 +804,7 @@
           h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px", letterSpacing: ".08em", textTransform: "uppercase", fontWeight: 800, color: T.inkSoft, padding: "4px 2px" } }, h("span", null, nombre), h(Chip, null, xs.length)),
           xs.map((c) => { const v = chipPlazo(plazo(c)), s = est(c.estado); return h("div", { key: c.id, "data-crm-card": c.id, role: "button", tabIndex: 0, className: "acl-tarjeta" + (esNueva(c) ? " acl-es-nueva" : ""), onClick: () => onOpen(c.id), onKeyDown: (e) => { if (e.key === "Enter") onOpen(c.id); }, draggable: true, title: "Clic para abrir · arrastra a una pestaña para moverlo", onDragStart: (e) => { e.dataTransfer.setData("text/caso", c.id); e.dataTransfer.effectAllowed = "move"; }, style: { textAlign: "left", cursor: "pointer", fontFamily: "inherit", color: T.ink, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "11px", display: "flex", flexDirection: "column", gap: "6px" } },
             esNueva(c) ? h("div", null, h(ChipNueva, { x: c, borde: 11 })) : null, h("span", null, h(NombreLink, { c: c.cliente, onCliente })), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, [c.vehiculo, lblTipos(c.tipo)].filter(Boolean).join(" · ")),
-            h("span", null, h(Chip, { c: s.c }, s.l)), c.pagado_at ? h("span", null, h(Chip, { c: "verde" }, "💶 Pagado")) : null, c.factura_bc ? h("span", null, h(Chip, { c: "azul" }, "🧾 Facturado")) : null, v && v.c !== "gris" ? h("span", null, h(Chip, { c: v.c }, v.t)) : null); }));
+            h("span", null, h(Chip, { c: s.c }, s.l)), c.pagado_at ? h("span", null, h(Chip, { c: "verde" }, c.sin_bc ? "💶 Cobrado sin BC" : "💶 Pagado")) : null, c.factura_bc ? h("span", null, h(Chip, { c: "azul" }, "🧾 Facturado")) : null, v && v.c !== "gris" ? h("span", null, h(Chip, { c: v.c }, v.t)) : null); }));
       })));
   }
 
@@ -1155,6 +1155,17 @@
 
   function CasoPanel({ T, F, caso, bcServ, vinculados, sugerencia, syncAhora, sincronizando, onRefresh, onClose, onSaved, onCliente }) {
     const [pasado, setPasado] = useState(null); // aviso de «Pasar al cliente real» hecho
+    // Saldo a favor del cliente en BC (cobros o abonos sin aplicar, anticipos sin gastar, también si se traspasaron a otra ficha)
+    const [saldoBC, setSaldoBC] = useState(null);
+    const docClis = (bcServ || []).filter((x) => [norm(caso.oferta_bc), norm(caso.pedido_bc)].filter(Boolean).includes(norm(x.no))).map((x) => x.cliente_no);
+    const cliKey = [...new Set([caso.cliente && caso.cliente.bc_no, ...docClis].filter(Boolean))].join(",");
+    useEffect(() => { let vivo = true; setSaldoBC(null);
+      if (!cliKey || !sb() || !sb().functions || caso.sin_bc) return;
+      setSaldoBC({ cargando: true });
+      sb().functions.invoke("bc-saldo", { body: { clientes: cliKey.split(",") } }).then(({ data, error }) => { if (vivo) setSaldoBC(error || !data || data.error ? { err: true } : data); }).catch(() => { if (vivo) setSaldoBC({ err: true }); });
+      return () => { vivo = false; }; }, [cliKey, caso.sin_bc]);
+    const favor = saldoBC && saldoBC.total > 0 ? Number(saldoBC.total) : 0;
+    const [cobro, setCobro] = useState(null); // cobro sin documento de BC: { importe, metodo, concepto }
     const [altaMsg, setAltaMsg] = useState(null); // null | "trabajando" | { txt, dup }
     const [ofertaBC, setOfertaBC] = useState(false);
     const [ev, setEv] = useState([]);
@@ -1224,7 +1235,47 @@
 
     const s = est(caso.estado), fi = RECORRIDO.indexOf(s.f);
     const oferta = caso.oferta_bc && bcServ.find((x) => x.tipo === "oferta" && norm(x.no) === norm(caso.oferta_bc));
+    // Saldo a favor en BC: se mira siempre que el cliente esté en BC; si lo hay, se descuenta de lo que queda por cobrar
+    const saldoView = () => {
+      if (!saldoBC) return null;
+      if (saldoBC.cargando) return h("div", { "data-crm-saldo": "cargando", style: { fontSize: "12px", color: T.inkFaint, marginTop: "8px" } }, "Comprobando si el cliente tiene saldo a favor en BC…");
+      if (saldoBC.err) return h("div", { "data-crm-saldo": "error", style: { fontSize: "12px", color: T.inkFaint, marginTop: "8px" } }, "No se pudo comprobar el saldo a favor en BC.");
+      const xs = (saldoBC.items || []).filter((x) => x.tipo !== "anticipo_usado");
+      if (!xs.length) return h("div", { "data-crm-saldo": "0", style: { fontSize: "12px", color: T.inkSoft, marginTop: "8px" } }, "Sin saldo a favor en BC.");
+      const docAct = (bcServ || []).find((x) => norm(x.no) === norm(caso.pedido_bc)) || (bcServ || []).find((x) => norm(x.no) === norm(caso.oferta_bc));
+      const otraFicha = xs.filter((x) => docAct && x.cliente !== docAct.cliente_no);
+      const fd = (x) => (x ? String(x).slice(8, 10) + "/" + String(x).slice(5, 7) + "/" + String(x).slice(0, 4) : "");
+      return h("div", { "data-crm-saldo": String(saldoBC.total), style: { marginTop: "10px", background: CH.ambar.bg, border: `1px solid ${CH.ambar.bd}`, borderRadius: "10px", padding: "10px 12px", fontSize: "13px" } },
+        h("div", { style: { fontWeight: 800, fontSize: "15px", marginBottom: "4px" } }, `💶 SALDO A FAVOR EN BC: ${eur(saldoBC.total)}`),
+        xs.map((x, i) => h("div", { key: i, style: { fontSize: "12.5px" } }, `${x.tipo === "anticipo" ? "Anticipo" : "Saldo"} ${x.doc} · ${fd(x.fecha)} · ${eur(x.importe)} · a nombre de `, h("b", null, `${x.nombre || x.cliente} (${x.cliente})`), x.via ? ` · ${x.via}` : "", h("div", { style: { color: T.inkSoft } }, x.nota))),
+        h("div", { style: { fontSize: "12px", marginTop: "6px" } }, "Se descuenta de lo que queda por cobrar (recuadro Pagos). Confírmalo con contabilidad antes de facturar."),
+        otraFicha.length ? h("div", { style: { fontSize: "12px", marginTop: "4px", color: T.danger, fontWeight: 700 } }, `Ojo: el saldo está a nombre de ${[...new Set(otraFicha.map((x) => x.nombre || x.cliente))].join(", ")} y el documento de este caso está a nombre de ${docAct.cliente_nombre || docAct.cliente_no}. Para descontarlo, el pedido y la factura tienen que ir al mismo cliente.`) : null);
+    };
     const pedido = caso.pedido_bc && bcServ.find((x) => x.tipo === "pedido" && norm(x.no) === norm(caso.pedido_bc));
+    // Trabajo cobrado sin documento de BC (sin oferta, pedido ni factura): p. ej. un test de estanqueidad en efectivo
+    const METODOS = [["efectivo", "Efectivo"], ["tarjeta", "Tarjeta"], ["bizum", "Bizum"], ["transferencia", "Transferencia"]];
+    const cobroSinBC = () => {
+      if (caso.sin_bc && caso.pagado_at) return h(Box, { T }, h(Lbl, { T }, "Cobro sin documento de BC"),
+        h("div", { "data-crm-cobrado-sinbc": "1", style: { padding: "9px 12px", borderRadius: "10px", background: "#DCFCE7", border: "1px solid #4ADE80", color: "#166534", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+          h("span", null, h("b", { style: { fontSize: "15px" } }, `✓ COBRADO ${caso.saldo_pagado != null ? eur(caso.saldo_pagado) : ""}`), ` · ${lbl(METODOS, caso.cobro_metodo || "efectivo").toLowerCase()} · ${fFechaHora(caso.pagado_at)}`,
+            h("div", { style: { fontSize: "12px", fontWeight: 600 } }, (caso.cobro_concepto ? caso.cobro_concepto + " · " : "") + "sin oferta, pedido ni factura de BC")),
+          h("button", { "data-crm-cobro-deshacer": "1", disabled: guardando, onClick: () => { if (window.confirm("¿Quitar el cobro registrado? Queda en el historial.")) guardar({ sin_bc: false, pagado_at: null, saldo_pagado: null, cobro_metodo: null, cobro_concepto: null }, "Se quita el cobro sin documento de BC."); }, style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Deshacer")));
+      if (!cobro) return h("button", { "data-crm-cobro-sinbc": "1", onClick: () => setCobro({ importe: "", metodo: "efectivo", concepto: lbl(TIPOS, caso.tipo) || "" }), style: { ...btn(T, "s"), alignSelf: "flex-start" } }, "💶 Registrar un cobro sin documento de BC (efectivo…)");
+      const imp = Number(String(cobro.importe || "").replace(/\./g, (m, i, t) => (t.includes(",") ? "" : m)).replace(",", "."));
+      return h(Box, { T }, h(Lbl, { T }, "Cobro sin documento de BC"),
+        h("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginBottom: "8px" } }, "Para trabajos que se cobran sin oferta, pedido ni factura de BC (p. ej. un test de estanqueidad en efectivo). Queda registrado como cobro del caso, marcado «sin documento de BC»."),
+        h("div", { style: { display: "grid", gridTemplateColumns: "140px 1fr", gap: "8px", alignItems: "end" } },
+          h(Field, { T, label: "Importe cobrado (€)" }, h("input", { "aria-label": "Importe cobrado", value: cobro.importe, inputMode: "decimal", onChange: (e) => setCobro({ ...cobro, importe: e.target.value }), style: { ...I, textAlign: "right" } })),
+          h(Field, { T, label: "Concepto" }, h("input", { "aria-label": "Concepto del cobro", value: cobro.concepto, onChange: (e) => setCobro({ ...cobro, concepto: e.target.value }), placeholder: "p. ej. Test de estanqueidad", style: I }))),
+        h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", margin: "8px 0" } }, METODOS.map(([k, l]) => h("button", { key: k, "data-crm-cobro-metodo": k, onClick: () => setCobro({ ...cobro, metodo: k }), style: cobro.metodo === k ? btn(T, "p") : btn(T, "s") }, l))),
+        h("div", { style: { display: "flex", gap: "8px" } },
+          h("button", { "data-crm-cobro-ok": "1", disabled: guardando || !(imp > 0), onClick: async () => {
+              const ok = await guardar({ sin_bc: true, pagado_at: NOW, saldo_pagado: Math.round(imp * 100) / 100, cobro_metodo: cobro.metodo, cobro_concepto: cobro.concepto.trim() || null },
+                `Cobrado ${eur(imp)} en ${lbl(METODOS, cobro.metodo).toLowerCase()} sin documento de BC` + (cobro.concepto.trim() ? `: ${cobro.concepto.trim()}` : "") + ".");
+              if (ok) { await sb().from("crm_eventos").insert({ tipo: "bitacora", detalle: { clase: "nota" }, texto: `💶 Cobrado ${eur(imp)} en ${lbl(METODOS, cobro.metodo).toLowerCase()} sin documento de BC` + (cobro.concepto.trim() ? ` (${cobro.concepto.trim()})` : ""), caso_id: caso.id, cliente_id: caso.cliente_id }); setCobro(null); cargarEv(); }
+            }, style: btn(T, "p") }, "Registrar cobro"),
+          h("button", { onClick: () => setCobro(null), style: btn(T) }, "Cancelar")));
+    };
     const enBC = !!(caso.cliente && caso.cliente.bc_no);
     const propios = new Set([caso.oferta_bc && "oferta:" + norm(caso.oferta_bc), caso.pedido_bc && "pedido:" + norm(caso.pedido_bc)].filter(Boolean));
     const docsCli = enBC ? bcServ.filter((x) => x.cliente_no === caso.cliente.bc_no && x.activo && !propios.has(x.tipo + ":" + norm(x.no)) && !(vinculados && vinculados.has(x.tipo + ":" + norm(x.no)))) : [];
@@ -1371,10 +1422,12 @@
               docBox("Oferta de servicio", "oferta_bc", oferta), docBox("Pedido de servicio", "pedido_bc", pedido), facturaBox(),
               docsOtros.length ? h("div", { style: { marginTop: "8px" } }, h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "4px" } }, "Otros documentos abiertos de este cliente en BC · clic para vincular"),
                 h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } }, docsOtros.map((x) => h("button", { key: x.tipo + x.no, "data-crm-vincular": x.no, disabled: guardando, onClick: () => vincular(x), style: btn(T, "s") }, `${x.tipo === "oferta" ? "Oferta" : "Pedido"} ${x.no} · ${eur(x.importe_iva)}`))))
+                : caso.sin_bc && !caso.oferta_bc && !caso.pedido_bc ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginTop: "6px" } }, "Trabajo cobrado sin documento de BC (ver «Cobro sin documento de BC»).")
                 : !caso.oferta_bc && !caso.pedido_bc && !sugerencia ? h("div", { style: { fontSize: "12.5px", color: T.inkFaint, marginTop: "6px" } }, "Aún no hay ofertas ni pedidos abiertos de este cliente en BC. Cuando la crees en BC aparecerá aquí (o pulsa “Actualizar desde BC”).") : null,
               window.AcllarOfertaBC && !caso.pedido_bc && (!oferta || oferta.activo !== false) ? h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "8px" } },
                 h("button", { "data-crm-oferta-bc": caso.oferta_bc ? "editar" : "crear", onClick: () => setOfertaBC(true), style: btn(T, caso.oferta_bc ? "s" : "p") }, caso.oferta_bc ? "✎ Ver y editar las líneas de la oferta en BC" : "📄 Crear la oferta en BC pegando la lista de piezas")) : null,
               h(VincularDocBC, { T, caso, guardar, guardando, onCaso: (id) => abrirAbierto({ kind: "caso", id }) })),
+          saldoView(),
           verGar ? h("label", { style: { display: "flex", gap: "8px", alignItems: "center", fontSize: "13px", marginTop: "6px" } }, h("input", { type: "checkbox", checked: !!caso.garantia_100, onChange: (e) => guardar({ garantia_100: e.target.checked }) }), "100 % garantía (sin pedido de servicio)") : null),
 
         s.gar ? null : vendidoBox(),
@@ -1385,13 +1438,16 @@
             const doc = pedido || oferta; const total = fac && fac.importe_iva != null ? Number(fac.importe_iva) : doc && doc.importe_iva != null ? Number(doc.importe_iva) : null;
             const txt = String(d.senal_importe ?? "").trim(); const senal = txt === "" ? null : Number(txt.replace(/\./g, (m, i, t) => (t.includes(",") ? "" : m)).replace(",", "."));
             if (total == null) return h("div", { "data-senal-resta": "sin", style: { fontSize: "12px", color: T.inkSoft, textAlign: "right", padding: "4px 0" } }, "Vincula el pedido de servicio para ver lo que falta por pagar.");
-            const resta = senal == null || isNaN(senal) ? null : Math.round((total - senal) * 100) / 100;
+            const sn = senal == null || isNaN(senal) ? null : senal;
+            const resta = sn == null && !favor ? null : Math.round((total - (sn || 0) - favor) * 100) / 100;
             return h(React.Fragment, null,
               h(Row, { T, k: fac ? `Total de la factura ${fac.no}` : pedido ? `Total del pedido ${pedido.no}` : `Total de la oferta ${oferta.no}` }, h("b", null, `${eur(total)} IVA incl.`)),
+              favor ? h(Row, { T, k: "Saldo a favor en BC" }, h("b", { "data-crm-favor": String(favor), style: { color: "#92400E" } }, `− ${eur(favor)}`)) : null,
               resta == null || caso.pagado_at ? null
                 : h("div", { "data-senal-resta": resta > 0 ? "pendiente" : resta < 0 ? "exceso" : "pagado", style: { margin: "6px 0 2px", padding: "9px 12px", borderRadius: "10px", fontWeight: 800, fontSize: "15px", textAlign: "center",
                     background: resta > 0 ? "#FEF3C7" : resta < 0 ? "#FEE2E2" : "#DCFCE7", color: resta > 0 ? "#92400E" : resta < 0 ? "#B91C1C" : "#166534", border: `1px solid ${resta > 0 ? "#F59E0B" : resta < 0 ? "#F87171" : "#4ADE80"}` } },
-                  resta > 0 ? `RESTA PAGAR ${eur(resta)}` : resta < 0 ? `${verSenal ? "La señal" : "Lo pagado"} supera el total en ${eur(-resta)}` : "PAGADO ENTERO",
+                  resta > 0 ? `RESTA PAGAR ${eur(resta)}` : favor && resta < 0 ? `NADA QUE COBRAR: el saldo a favor lo cubre (sobran ${eur(-resta)})` : resta < 0 ? `${verSenal ? "La señal" : "Lo pagado"} supera el total en ${eur(-resta)}` : favor ? "NADA QUE COBRAR" : "PAGADO ENTERO",
+                  favor && resta > 0 ? h("div", { style: { fontSize: "11.5px", fontWeight: 600, marginTop: "2px" } }, `descontado el saldo a favor de ${eur(favor)}`) : null,
                   !pedido && resta > 0 ? h("div", { style: { fontSize: "11.5px", fontWeight: 600, marginTop: "2px" } }, "Según la oferta: cambiará solo cuando pase a pedido") : null));
           })(),
           // Pago completado: al pulsarlo se entiende que el cliente ha pagado el saldo restante (total − señal / pagado a cuenta)
@@ -1404,21 +1460,24 @@
               h("div", { "data-crm-pagado-ok": "1", style: { margin: "6px 0 2px", padding: "9px 12px", borderRadius: "10px", background: "#DCFCE7", border: "1px solid #4ADE80", color: "#166534", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
                 h("span", { style: { fontWeight: 800, fontSize: "15px" } }, "✓ PAGO COMPLETADO", total != null ? h("span", { style: { fontWeight: 600, fontSize: "12px", marginLeft: "8px" } }, `total ${eur(total)}`) : null),
                 h("button", { "data-crm-pagado-deshacer": "1", disabled: guardando, onClick: () => { if (window.confirm("¿Quitar la marca de pago completado? Queda en el historial.")) guardar({ pagado_at: null, saldo_pagado: null }, "Se quita la marca de pago completado."); }, style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Deshacer")));
-            const saldo = total != null ? Math.max(0, Math.round((total - (senal || 0)) * 100) / 100) : null;
+            const favorApl = total != null && favor ? Math.min(favor, Math.max(0, total - (senal || 0))) : 0;
+            const saldo = total != null ? Math.max(0, Math.round((total - (senal || 0) - favorApl) * 100) / 100) : null;
             return h("button", { "data-crm-pago-completado": "1", disabled: guardando, onClick: () => {
                 const q = total == null ? "¿Confirmas que el cliente ha pagado todo?"
+                  : favorApl ? `¿Confirmas que el cliente ha pagado ${eur(saldo)}?\n\nTotal ${eur(total)}${senal ? ` − ${verSenal ? "señal" : "pagado a cuenta"} ${eur(senal)}` : ""} − saldo a favor en BC ${eur(favorApl)} = ${eur(saldo)}`
                   : senal ? `¿Confirmas que el cliente ha pagado el saldo restante de ${eur(saldo)}?\n\nTotal ${eur(total)} − ${verSenal ? "señal" : "pagado a cuenta"} ${eur(senal)} = ${eur(saldo)}`
                   : `¿Confirmas que el cliente ha pagado el total de ${eur(total)}?`;
                 if (!window.confirm(q)) return;
                 const patch = { pagado_at: NOW, saldo_pagado: saldo };
                 if (senal !== (caso.senal_importe != null ? Number(caso.senal_importe) : null)) patch.senal_importe = senal; // la señal escrita y aún sin guardar, también
-                guardar(patch, saldo != null ? `Pago completado: saldo restante de ${eur(saldo)} pagado.` : "Pago completado."); },
+                guardar(patch, saldo != null ? `Pago completado: saldo restante de ${eur(saldo)} pagado.` + (favorApl ? ` (descontado el saldo a favor en BC de ${eur(favorApl)})` : "") : "Pago completado."); },
               style: { ...btn(T, "s"), width: "100%", marginTop: "8px", borderColor: "#4ADE80", color: "#166534", fontWeight: 800 } },
-              saldo != null && senal ? `✓ Pago completado (saldo restante ${eur(saldo)})` : "✓ Pago completado");
+              saldo != null && (senal || favorApl) ? `✓ Pago completado (saldo restante ${eur(saldo)})` : "✓ Pago completado");
           })(),
           verSenal ? h(Row, { T, k: "Comprobante recibido" }, fFechaHora(caso.senal_comprobante_at)) : null,
           !verSenal ? null : h(Row, { T, k: "Aviso a contabilidad" }, caso.senal_aviso_at ? fFechaHora(caso.senal_aviso_at) : h("span", { style: { color: T.warn, fontWeight: 700 } }, "Pendiente")),
           verSenal && caso.senal_comprobante_at ? h("button", { onClick: avisarAna, disabled: guardando, style: { ...btn(T, "wa"), width: "100%", marginTop: "8px" } }, caso.senal_aviso_at ? "💬 Volver a avisar a Ana" : "💬 Avisar a Ana por WhatsApp") : null) : null,
+        !s.gar && !verSenal && !pedido && !oferta && !fac && !caso.factura_bc && !caso.oferta_bc && !caso.pedido_bc ? cobroSinBC() : null,
 
         verGar ? h(Box, { T }, h(Lbl, { T }, "Garantía"),
           h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
