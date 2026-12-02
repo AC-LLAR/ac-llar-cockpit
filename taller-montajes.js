@@ -55,6 +55,55 @@
       porPedir: act.filter((x) => !x.montado_at && x.pieza === "por_pedir").length, pedidas: act.filter((x) => !x.montado_at && x.pieza === "pedida").length };
   }
   // Notas de errores que vinieron de fábrica y pueden retrasar el montaje (las ve el comercial; los cambios quedan en el historial).
+  // Fotos de los errores de fábrica (bucket privado «montajes», tabla montaje_fotos; quitar = anular, queda en la bitácora).
+  function FotosErrores({ T, m }) {
+    const [fotos, setFotos] = useState([]); const [urls, setUrls] = useState({}); const [ver, setVer] = useState(null);
+    const [trab, setTrab] = useState(false); const [msg, setMsg] = useState(""); const ref = useRef(null); const aviso = useRef("");
+    const cargar = async () => {
+      if (!sb()) return;
+      const { data } = await sb().from("montaje_fotos").select("*").eq("montaje_id", m.id).eq("anulada", false).order("created_at");
+      setFotos(data || []);
+      const paths = (data || []).map((f) => f.path).filter((x) => !urls[x]); const u = { ...urls };
+      if (paths.length) { const r = await sb().storage.from("montajes").createSignedUrls(paths, 3600); (r.data || []).forEach((y) => { if (y.signedUrl) u[y.path] = y.signedUrl; }); }
+      setUrls(u);
+    };
+    useEffect(() => { cargar(); }, [m.id]);
+    const subir = async (files) => {
+      if (!files || !files.length) return;
+      setTrab(true); setMsg(`Subiendo ${files.length} foto${files.length > 1 ? "s" : ""}…`);
+      let ok = 0, fallo = "";
+      for (const f of Array.from(files)) {
+        const blob = U.comprimirFoto ? await U.comprimirFoto(f) : f;
+        const path = `${m.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        const up = await sb().storage.from("montajes").upload(path, blob, { contentType: "image/jpeg", upsert: false });
+        if (up.error) { fallo = up.error.message; continue; }
+        const ins = await sb().from("montaje_fotos").insert({ montaje_id: m.id, path, etiqueta: "error_fabrica", nombre: f.name || null, anulada: false });
+        if (!ins.error) ok++; else fallo = ins.error.message;
+      }
+      if (ok) await anotar(m, `${ok} foto${ok > 1 ? "s" : ""} de errores de fábrica añadida${ok > 1 ? "s" : ""}`);
+      setTrab(false); setMsg((fallo ? "No se pudo subir alguna foto: " + fallo : `${ok} foto${ok > 1 ? "s" : ""} subida${ok > 1 ? "s" : ""}.`) + (aviso.current ? " " + aviso.current : "")); aviso.current = ""; cargar();
+    };
+    const quitar = async (f) => {
+      if (!window.confirm("¿Quitar esta foto? Deja de verse aquí (queda anotado en la bitácora).")) return;
+      await sb().from("montaje_fotos").update({ anulada: true }).eq("id", f.id);
+      await anotar(m, "Foto de errores de fábrica retirada"); setVer(null); cargar();
+    };
+    const Zona = U.ZonaFotos || ((p) => p.children);
+    return h(Zona, { T, onFiles: subir, disabled: trab, onAviso: (t) => { aviso.current = t; setMsg(t); } },
+      h("div", { "data-vn-fotos": String(fotos.length), style: { marginTop: "10px" } },
+        fotos.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "6px" } }, fotos.map((f) => h("button", { key: f.id, "data-vn-foto": f.id, onClick: () => setVer(f), title: "Ver foto",
+            style: { border: `1px solid ${T.border}`, borderRadius: "8px", padding: 0, background: T.bg, cursor: "pointer", width: "86px", height: "86px", overflow: "hidden" } },
+            urls[f.path] ? h("img", { src: urls[f.path], alt: "Error de fábrica", style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } }) : null))) : null,
+        h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+          h("button", { "data-vn-fotos-add": "1", disabled: trab, onClick: () => ref.current && ref.current.click(), style: btn(T, "s") }, "📷 Añadir fotos"),
+          h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "o arrástralas aquí desde el ordenador."),
+          h("input", { ref, type: "file", accept: "image/*", multiple: true, "data-vn-fotos-input": "1", style: { display: "none" }, onChange: (e) => { subir(e.target.files); e.target.value = ""; } })),
+        msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: /^No se/.test(msg) ? T.danger : T.ok } }, msg) : null,
+        ver && U.VisorFotos ? h(U.VisorFotos, { T, lista: fotos, actual: ver, onCambiar: setVer, onClose: () => setVer(null), urlDe: (f) => urls[f.path],
+          pie: (f) => `Error de fábrica · ${fFechaHora(f.created_at)}${f.created_by ? " · " + quien(f.created_by) : ""}`,
+          acciones: (f) => [h("a", { key: "o", href: urls[f.path], target: "_blank", rel: "noopener", style: { ...btn(T), textDecoration: "none" } }, "Abrir original"), h("button", { key: "q", onClick: () => quitar(f), style: { ...btn(T), color: T.danger } }, "Quitar foto")] }) : null));
+  }
+
   function ErroresFabrica({ T, m, upd, trab }) {
     const [txt, setTxt] = useState(m.errores_fabrica || "");
     useEffect(() => { setTxt(m.errores_fabrica || ""); }, [m.errores_fabrica]);
@@ -66,7 +115,8 @@
         placeholder: "p. ej. Ventana trasera rayada de fábrica: Benimar manda otra; falta el cableado del toldo", style: { ...inp(T), resize: "vertical" } }),
       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "6px", gap: "8px" } },
         h("span", { style: { fontSize: "12px", color: T.inkSoft } }, hay && m.updated_at ? "El comercial lo ve en el expediente y en el tablero." : "Apunta aquí lo que venga mal de fábrica."),
-        h("button", { "data-vn-errores-ok": "1", disabled: trab || !cambiado, onClick: () => upd({ errores_fabrica: txt.trim() || null }, "Errores de fábrica guardados."), style: btn(T, cambiado ? "p" : "s") }, "Guardar")));
+        h("button", { "data-vn-errores-ok": "1", disabled: trab || !cambiado, onClick: () => upd({ errores_fabrica: txt.trim() || null }, "Errores de fábrica guardados."), style: btn(T, cambiado ? "p" : "s") }, "Guardar")),
+      h(FotosErrores, { T, m }));
   }
 
   function avisos(m, xs) {
