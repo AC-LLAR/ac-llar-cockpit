@@ -48,10 +48,15 @@
   const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const diasHasta = (f) => { if (!f) return null; const a = new Date(f + "T00:00:00"), b = new Date(hoyISO() + "T00:00:00"); return Math.round((a - b) / 864e5); };
 
+  // Extras que se cumplimentan en LAVADERO (etapa de limpieza), no en taller: no cuentan para «Montaje terminado».
+  const LAVADERO = ["BLQ0002", "BLQ0004"]; // placas de matrícula + kit emergencia + alfombrilla · calzos + cable de luz + adaptador + bote de químico
+  const esLav = (x) => !!x.codigo && LAVADERO.includes(String(x.codigo).toUpperCase().replace(/\s/g, ""));
   function progreso(xs) {
-    const act = xs.filter((x) => x.estado === "activo"), mont = act.filter((x) => x.montado_at);
+    const lav = xs.filter((x) => x.estado === "activo" && esLav(x));
+    const act = xs.filter((x) => x.estado === "activo" && !esLav(x)), mont = act.filter((x) => x.montado_at);
     const desm = xs.filter((x) => x.estado === "desmontar");
     return { total: act.length, montados: mont.length, desmontar: desm.length, pendientes: act.length - mont.length + desm.length,
+      lavTotal: lav.length, lavPend: lav.filter((x) => !x.montado_at).length,
       porPedir: act.filter((x) => !x.montado_at && x.pieza === "por_pedir").length, pedidas: act.filter((x) => !x.montado_at && x.pieza === "pedida").length };
   }
   // Notas de errores que vinieron de fábrica y pueden retrasar el montaje (las ve el comercial; los cambios quedan en el historial).
@@ -332,6 +337,7 @@
     const [nx, setNx] = useState({ descripcion: "", cantidad: "1", pieza: "no_necesita" });
     const [d, setD] = useState({}); const [panel, setPanel] = useState(null); const [motivo, setMotivo] = useState(""); const [destino, setDestino] = useState("");
     const [limp, setLimp] = useState({ interior: "", exterior: "" });
+    const [lavPor, setLavPor] = useState({}); // extras de lavadero: { [id]: "quién" } mientras se marca
     const I = inp(T);
     const cargar = async () => {
       const [a, b, c, e] = await Promise.all([
@@ -386,8 +392,8 @@
       const por = limp[zona].trim(); if (!por) { setMsg("Indica quién ha hecho la limpieza."); return; }
       const patch = zona === "interior" ? { limpieza_interior_at: new Date().toISOString(), limpieza_interior_por: por } : { limpieza_exterior_at: new Date().toISOString(), limpieza_exterior_por: por };
       const otra = zona === "interior" ? m.limpieza_exterior_at : m.limpieza_interior_at;
-      if (otra) patch.estado = "listo";
-      await upd(patch, otra ? "Limpieza completa: listo para entregar." : "Limpieza registrada.");
+      if (otra && !p.lavPend) patch.estado = "listo";
+      await upd(patch, otra ? (p.lavPend ? `Limpieza completa. Falta${p.lavPend > 1 ? "n" : ""} ${p.lavPend} cosa${p.lavPend > 1 ? "s" : ""} de lavadero.` : "Limpieza completa: listo para entregar.") : "Limpieza registrada.");
     };
     const guardarDatos = () => {
       const v = { ...(m.vehiculo || {}), modelo: d.modelo.trim(), bastidor: normMat(d.bastidor), matricula: normMat(d.matricula) };
@@ -397,7 +403,16 @@
       if (!Object.keys(patch).length) { setMsg("No hay cambios."); return; }
       upd(patch, "Guardado.");
     };
-    const activos = xs.filter((x) => x.estado === "activo" || x.estado === "desmontar");
+    const activosTodos = xs.filter((x) => x.estado === "activo" || x.estado === "desmontar");
+    const activos = activosTodos.filter((x) => !(x.estado === "activo" && esLav(x)));
+    const deLavadero = activosTodos.filter((x) => x.estado === "activo" && esLav(x));
+    const puedeLav = ["limpieza", "listo"].includes(m.estado);
+    const marcarLav = async (x, por) => {
+      await updX(x.id, { montado_at: new Date().toISOString(), mecanicos: [por] }); setLavPor((o) => ({ ...o, [x.id]: undefined }));
+      const quedan = deLavadero.filter((y) => y.id !== x.id && !y.montado_at).length;
+      if (m.estado === "limpieza" && !quedan && m.limpieza_interior_at && m.limpieza_exterior_at) await upd({ estado: "listo" }, "Lavadero completo: listo para entregar.");
+      else { await cargar(); onChanged && onChanged(); }
+    };
     const fuera = xs.filter((x) => x.estado === "quitado" || x.estado === "desmontado");
     const td = { padding: "7px 6px", borderBottom: `1px solid ${T.border}`, fontSize: "13.5px", verticalAlign: "middle" };
     const fase = (i) => { const done = s.fin ? m.estado === "entregado" : s.f != null && i < s.f, cur = i === s.f && !s.fin; return h("div", { key: i, style: { borderRadius: "6px", padding: "6px 2px", background: cur ? T.rust : done ? CH.verde.bg : T.bgAlt || T.bg, color: cur ? "#fff" : done ? CH.verde.fg : T.inkSoft } }, FASES[i]); };
@@ -445,7 +460,8 @@
               return h("div", { key: z, "data-vn-limpieza": z, style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px" } }, h("b", { style: { width: "80px", textTransform: "capitalize" } }, z),
                 at ? h("span", { style: { color: T.ok } }, `✓ ${m[`limpieza_${z}_por`]} · ${fLarga(at)}`)
                   : h(React.Fragment, null, h("input", { value: limp[z], onChange: (e) => setLimp((o) => ({ ...o, [z]: e.target.value })), placeholder: "Quién la ha hecho", "aria-label": `Limpieza ${z} por`, style: { ...I, width: "200px", padding: "6px 8px" } }),
-                    h("button", { "data-vn-limpieza-ok": z, disabled: trab || !limp[z].trim(), onClick: () => limpiar(z), style: btn(T, "s") }, "Hecha"))); })) : null,
+                    h("button", { "data-vn-limpieza-ok": z, disabled: trab || !limp[z].trim(), onClick: () => limpiar(z), style: btn(T, "s") }, "Hecha"))); }),
+              p.lavTotal ? h("div", { "data-vn-lav-pend": String(p.lavPend), style: { fontSize: "12.5px", color: p.lavPend ? T.warn : T.ok } }, p.lavPend ? `Además, en lavadero: ${p.lavPend} de ${p.lavTotal} por hacer (márcalos abajo, en «Se hacen en LAVADERO»).` : "✓ Lo de lavadero está hecho.") : null) : null,
             m.estado === "listo" ? h("button", { "data-vn-entregado": "1", disabled: trab, onClick: () => upd({ estado: "entregado", entregado_at: new Date().toISOString() }, "Vehículo entregado."), style: { ...btn(T, "p"), textAlign: "left" } }, "→ Entregado al cliente") : null,
             panel === "mover" ? h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap", background: T.bg, padding: "10px", borderRadius: "10px" } },
               h(Field, { T, label: "Llevar al paso" }, h("select", { "data-vn-mover-destino": "1", value: destino, onChange: (e) => setDestino(e.target.value), style: { ...I, width: "auto" } }, h("option", { value: "" }, "Elige…"), Object.keys(EST).filter((k) => !EST[k].fin && k !== m.estado).map((k) => h("option", { key: k, value: k }, EST[k].l)))),
@@ -487,6 +503,22 @@
                     h("button", { "data-vn-quitar": x.descripcion, onClick: () => quitar(x), style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar")))),
             montando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], onOk: (mecs) => marcarMontado(x, mecs), onCancel: () => setMontando(null) }))) : null,
             desmontando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], ok: "Marcar desmontado", onOk: (mecs) => marcarDesmontado(x, mecs), onCancel: () => setDesmontando(null) }))) : null)))) : h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Sin extras."),
+          deLavadero.length ? h("div", { "data-vn-lavadero": String(deLavadero.length), style: { marginTop: "12px", border: `1px dashed ${CH.azul.bd}`, background: CH.azul.bg, borderRadius: "10px", padding: "8px 10px" } },
+            h("div", { style: { fontSize: "12px", fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: CH.azul.fg, marginBottom: "4px" } }, `Se hacen en LAVADERO, en la etapa de limpieza (${deLavadero.filter((x) => x.montado_at).length}/${deLavadero.length})`),
+            !puedeLav && !s.fin ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "4px" } }, "No cuentan para terminar el montaje: se marcan cuando el vehículo llegue a limpieza.") : null,
+            deLavadero.map((x) => h("div", { key: x.id, "data-vn-lav-extra": x.descripcion, style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", padding: "6px 0", borderTop: `1px solid ${CH.azul.bd}` } },
+              h("div", { style: { flex: "1 1 260px" } }, x.codigo ? h("span", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "11.5px", color: T.inkSoft, marginRight: "6px" } }, x.codigo) : null,
+                h("span", { style: { fontWeight: 700 } }, x.descripcion), Number(x.cantidad) > 1 ? ` × ${Number(x.cantidad)}` : "",
+                x.montado_at ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `Hecho por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
+              s.fin ? (x.montado_at ? h(Chip, { c: "verde" }, "✓ HECHO") : null)
+                : x.montado_at ? h("span", { "data-vn-lav-ok": x.descripcion, title: "Pulsa para desmarcar", onClick: () => desmarcar(x), style: { cursor: "pointer" } }, h(Chip, { c: "verde" }, "✓ HECHO EN LAVADERO"))
+                : lavPor[x.id] !== undefined ? h(React.Fragment, null,
+                    h("input", { "aria-label": `Quién lo ha hecho: ${x.descripcion}`, value: lavPor[x.id], onChange: (e) => setLavPor((o) => ({ ...o, [x.id]: e.target.value })), placeholder: "Quién lo ha hecho", style: { ...I, width: "170px", padding: "5px 8px" } }),
+                    h("button", { "data-vn-lav-si": x.descripcion, disabled: trab || !String(lavPor[x.id] || "").trim(), onClick: () => marcarLav(x, String(lavPor[x.id]).trim()), style: btn(T, "p") }, "OK"),
+                    h("button", { onClick: () => setLavPor((o) => ({ ...o, [x.id]: undefined })), style: btn(T, "s") }, "×"))
+                : h("button", { "data-vn-lav-hecho": x.descripcion, disabled: !puedeLav, title: puedeLav ? "Marcar como hecho en lavadero" : "Se marca en la etapa de limpieza",
+                    onClick: () => setLavPor((o) => ({ ...o, [x.id]: (limp.interior || limp.exterior || m.limpieza_interior_por || m.limpieza_exterior_por || "") })), style: { ...btn(T, "p"), fontSize: "11.5px", ...(puedeLav ? { background: CH.verde.fg, borderColor: CH.verde.fg } : { opacity: 0.45 }) } }, "✓ HECHO"),
+              !s.fin ? h("button", { onClick: () => quitar(x), style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar") : null))) : null,
           m.de_serie ? h("div", { "data-vn-serie": "1", style: { marginTop: "10px", fontSize: "12.5px", color: T.inkSoft, background: T.bg, borderRadius: "8px", padding: "8px 10px" } },
             h("b", null, "De serie (según la factura, no se montan): "), String(m.de_serie).split("\n").map((l) => l.replace(/^SERIE:\s*/i, "").trim()).filter(Boolean).join(" · ")) : null,
           !s.fin ? h("div", { style: { display: "grid", gridTemplateColumns: "1fr 70px 150px auto", gap: "6px", marginTop: "10px" } },
