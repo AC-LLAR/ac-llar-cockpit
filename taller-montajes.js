@@ -49,8 +49,10 @@
   const diasHasta = (f) => { if (!f) return null; const a = new Date(f + "T00:00:00"), b = new Date(hoyISO() + "T00:00:00"); return Math.round((a - b) / 864e5); };
 
   // Extras que se cumplimentan en LAVADERO (etapa de limpieza), no en taller: no cuentan para «Montaje terminado».
-  const LAVADERO = ["BLQ0002", "BLQ0004"]; // placas de matrícula + kit emergencia + alfombrilla · calzos + cable de luz + adaptador + bote de químico
-  const esLav = (x) => !!x.codigo && LAVADERO.includes(String(x.codigo).toUpperCase().replace(/\s/g, ""));
+  // Según la factura vienen con códigos distintos (BLQ0002 / KIT2SALIDA, BLQ0004 / PACK1): se reconocen por el código o por la descripción.
+  const LAVADERO = ["BLQ0002", "BLQ0004", "KIT2SALIDA", "PACK1"]; // placas de matrícula + kit emergencia + alfombrilla · calzos + cable de luz + adaptador + bote de químico
+  const esLav = (x) => (!!x.codigo && LAVADERO.includes(String(x.codigo).toUpperCase().replace(/\s/g, "")))
+    || /PLACAS[\s-]*MATR.*KIT\s*EMERG/i.test(x.descripcion || "") || /CALZOS.*CABLE\s*(DE\s*)?LUZ/i.test(x.descripcion || "");
   function progreso(xs) {
     const lav = xs.filter((x) => x.estado === "activo" && esLav(x));
     const act = xs.filter((x) => x.estado === "activo" && !esLav(x)), mont = act.filter((x) => x.montado_at);
@@ -239,6 +241,15 @@
     const yoN = yo();
     const [d, setD] = useState({ modelo: "", bastidor: "", matricula: "", comercial: COMERCIALES.includes(yoN) ? yoN : "", fecha_senal: hoyISO(), fecha_entrega: "", extras: "" });
     const [err, setErr] = useState(""); const [guardando, setGuardando] = useState(false);
+    const [fv, setFv] = useState(""); const [fvMsg, setFvMsg] = useState(""); const [fvTrab, setFvTrab] = useState(false);
+    const desdeFactura = async () => {
+      setFvTrab(true); setFvMsg("Leyendo la factura en BC…");
+      const { data, error } = await sb().functions.invoke("bc-factura-venta", { body: { factura: fv } });
+      let x = data; if (error) { try { x = error.context && (await error.context.json()); } catch (e) {} if (!x) x = { error: error.message }; }
+      setFvTrab(false);
+      if (!x || x.error || !x.ok || !x.montaje) { setFvMsg((x && x.error) || "No se pudo abrir el expediente desde la factura."); return; }
+      onCreated({ id: x.montaje.id });
+    };
     const t = useRef(null); const I = inp(T);
     useEffect(() => { clearTimeout(t.current); if (sel || qSafe(q).length < 2) { setRes([]); return; } t.current = setTimeout(async () => { try { setRes(await buscarClientes(q)); } catch (e) {} }, 300); }, [q, sel]);
     const setC = (k) => (e) => setCli((x) => ({ ...x, [k]: e.target.value }));
@@ -274,6 +285,14 @@
       h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
       h("div", { style: { position: "relative", width: "min(720px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, padding: "22px", display: "flex", flexDirection: "column", gap: "14px", fontFamily: F.body, color: T.ink } },
         h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("div", { style: { fontFamily: F.display, fontSize: "22px", fontWeight: 800 } }, "Nuevo vehículo vendido"), h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×")),
+        h("div", { "data-vn-desde-fv": "1", style: { background: CH.azul.bg, border: `1px solid ${CH.azul.bd}`, borderRadius: "12px", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" } },
+          h("div", { style: { fontWeight: 800, fontSize: "14px" } }, "¿Ya está facturado en BC? Ábrelo desde la factura de venta"),
+          h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Toma de la factura el cliente, el modelo, el bastidor o la matrícula y los extras (sin los gastos de gestoría). Las facturas desde la FV26-0505 se cargan solas."),
+          h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+            h("input", { "aria-label": "Nº de factura de venta", value: fv, onChange: (e) => setFv(e.target.value), onKeyDown: (e) => { if (e.key === "Enter" && fv.trim()) desdeFactura(); }, placeholder: "FV26-0498", style: { ...I, width: "170px", fontFamily: "'JetBrains Mono', monospace" } }),
+            h("button", { "data-vn-fv-ok": "1", disabled: fvTrab || !fv.trim(), onClick: desdeFactura, style: btn(T, "p") }, fvTrab ? "Cargando…" : "Abrir expediente desde la factura")),
+          fvMsg ? h("div", { style: { fontSize: "12.5px", color: /^Leyendo/.test(fvMsg) ? T.inkSoft : T.danger } }, fvMsg) : null),
+        h("div", { style: { fontSize: "12.5px", color: T.inkSoft, textAlign: "center" } }, "— o, si aún no hay factura, rellénalo a mano —"),
         h(Lbl, { T }, "Cliente"),
         sel ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", background: T.bg, borderRadius: "10px", padding: "10px 12px" } }, h("b", null, sel.tipo === "crm" ? nombreCli(sel.c) : sel.bc.nombre), h("button", { onClick: () => setSel(null), style: btn(T, "s") }, "Cambiar"))
           : nuevoCli ? h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } }, fila("nombre", "Nombre"), fila("apellidos", "Apellidos"), fila("telefono", "Teléfono"), fila("email", "Email"), fila("nif", "NIF"), fila("direccion", "Dirección"), fila("cp", "CP"), fila("ciudad", "Población"), fila("provincia", "Provincia"),
