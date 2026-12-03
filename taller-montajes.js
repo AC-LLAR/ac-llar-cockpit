@@ -306,16 +306,23 @@
   }
 
   // ---------- comprobación ----------
+  // Lo marcado se guarda como borrador en este navegador (por expediente y tipo) hasta confirmar: así no se pierde
+  // si la ficha se recarga, se cierra o se refresca la página antes de pulsar «Todo OK» / «Hay incidencias».
+  const claveBorrador = (m, tipo) => `acllar_vn_comp_${m.id}_${tipo}`;
+  const leerBorrador = (m, tipo) => { try { return JSON.parse(localStorage.getItem(claveBorrador(m, tipo)) || "null"); } catch (e) { return null; } };
   function Comprobacion({ T, tipo, m, onHecho, trab }) {
     const yoN = yo();
-    const [por, setPor] = useState(tipo === "mecanico" ? (m.mecanico || "") : tipo === "jefe" ? (yoN || "Sebastián") : (m.comercial || yoN || ""));
-    const [items, setItems] = useState(() => Object.fromEntries(CHECKLIST.map((x) => [x, ""])));
-    const [notas, setNotas] = useState("");
+    const b0 = leerBorrador(m, tipo) || {};
+    const [por, setPor] = useState(b0.por || (tipo === "mecanico" ? (m.mecanico || "") : tipo === "jefe" ? (yoN || "Sebastián") : (m.comercial || yoN || "")));
+    const [items, setItems] = useState(() => ({ ...Object.fromEntries(CHECKLIST.map((x) => [x, ""])), ...(b0.items || {}) }));
+    const [notas, setNotas] = useState(b0.notas || "");
+    useEffect(() => { try { if (Object.values(items).some(Boolean) || notas.trim()) localStorage.setItem(claveBorrador(m, tipo), JSON.stringify({ por, items, notas, at: Date.now() })); } catch (e) {} }, [por, items, notas]);
     const I = inp(T);
     const fallos = tipo === "mecanico" ? CHECKLIST.filter((x) => items[x] === "falla") : [];
     const faltan = tipo === "mecanico" ? CHECKLIST.filter((x) => !items[x]).length : 0;
     const opciones = tipo === "mecanico" ? MECANICOS : tipo === "comercial" ? COMERCIALES : ["Sebastián"];
-    const enviar = (resultado) => onHecho({ tipo, resultado, hecho_por: por, notas: notas.trim() || null, checklist: tipo === "mecanico" ? items : null, fallos });
+    const enviar = async (resultado) => { const ok = await onHecho({ tipo, resultado, hecho_por: por, notas: notas.trim() || null, checklist: tipo === "mecanico" ? items : null, fallos });
+      if (ok !== false) { try { localStorage.removeItem(claveBorrador(m, tipo)); } catch (e) {} } };
     return h("div", { "data-vn-comp": tipo, style: { background: T.bg, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "12px", display: "flex", flexDirection: "column", gap: "10px" } },
       h(Field, { T, label: tipo === "mecanico" ? "Mecánico que hace la comprobación" : "Quién comprueba" }, h("select", { value: por, onChange: (e) => setPor(e.target.value), "aria-label": "Quién comprueba", style: { ...I, width: "auto" } }, h("option", { value: "" }, "—"), opciones.map((x) => h("option", { key: x, value: x }, x)))),
       tipo === "mecanico" ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } }, CHECKLIST.map((x, i) => h("div", { key: x, "data-check": i, style: { display: "flex", justifyContent: "space-between", gap: "8px", alignItems: "center", fontSize: "13px", padding: "3px 0", borderBottom: `1px solid ${T.border}` } },
@@ -326,7 +333,7 @@
         h("button", { "data-vn-comp-ok": "1", disabled: trab || !por || faltan > 0 || fallos.length > 0, onClick: () => enviar("ok"), style: btn(T, "p") }, "Todo OK"),
         h("button", { "data-vn-comp-inc": "1", disabled: trab || !por || faltan > 0 || (!fallos.length && !notas.trim()), onClick: () => enviar("incidencias"), style: { ...btn(T), color: CH.rojo.fg } }, "Hay incidencias: vuelve a montaje"),
         faltan ? h("span", { style: { fontSize: "12px", color: T.inkSoft } }, `Faltan ${faltan} puntos por revisar.`) : null),
-      h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Se guarda con la fecha y hora exactas del servidor y no se puede modificar."));
+      h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Lo que vas marcando se queda guardado en este ordenador hasta que confirmes. Al confirmar se guarda con la fecha y hora exactas del servidor y no se puede modificar."));
   }
 
   // ---------- expediente ----------
@@ -382,7 +389,7 @@
     const comprobar = async ({ tipo, resultado, hecho_por, notas, checklist, fallos }) => {
       setTrab(true); setMsg("");
       const r = await sb().from("montaje_comprobaciones").insert({ montaje_id: m.id, tipo, resultado, hecho_por, notas, checklist });
-      if (r.error) { setTrab(false); setMsg("No se pudo guardar: " + r.error.message); return; }
+      if (r.error) { setTrab(false); setMsg("No se pudo guardar la comprobación: " + r.error.message + " (lo marcado sigue guardado aquí; vuelve a intentarlo)"); return false; }
       if (resultado === "ok") { await upd({ estado: tipo === "mecanico" ? "comp_jefe" : tipo === "jefe" ? "comp_comercial" : "limpieza" }, "Comprobación registrada."); return; }
       const inc = [...(fallos || []).map((f) => `Revisar: ${f}`), ...(notas && !(fallos || []).length ? [notas] : [])];
       if (inc.length) await sb().from("montaje_extras").insert(inc.map((t, i) => ({ montaje_id: m.id, descripcion: t, origen: "incidencia", orden: xs.length + i })));
