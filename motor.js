@@ -1770,6 +1770,7 @@ const inicioOT =
     { id: "today", label: "Hoy", icon: Sparkles, ready: true },
     { id: "fleet", label: "Flota", icon: Truck, ready: true },
     { id: "agenda", label: "Agenda", icon: Calendar, ready: true },
+    { id: "calendario", label: "Calendario", icon: Calendar, ready: true },
     { id: "quantifier", label: "Cuantificaci\xF3n", icon: FileText, ready: true },
     { id: "deposits", label: "Fianzas", icon: Coins, ready: true },
     { id: "recambios", label: "Recambios", icon: Wrench, ready: true },
@@ -12685,6 +12686,9 @@ const [activeTab, setActiveTab] = useState(() => { try { return /^#voz/.test(win
     // Rol «alquiler»: solo el grupo Alquiler, sin Taller ni la franja de mantenimiento.
     const soloAlquiler = !!(window.acllarCloud && window.acllarCloud.rol && window.acllarCloud.rol() === "alquiler");
     const grupo = soloAlquiler ? "alquiler" : grupoGuardado;
+    // Desde el calendario de Alquiler, «Abrir expediente / caso» lleva al grupo Taller (si el rol lo tiene)
+    useEffect(() => { if (soloAlquiler) return; const f = (e) => { const t = e && e.detail; if (!t || t === "calendario") return; try { localStorage.setItem("acllar_taller_tab", t); } catch (x) {} setGrupoState((g) => { if (g !== "taller") { try { localStorage.setItem("acllar_grupo", "taller"); } catch (x) {} } return "taller"; }); };
+      window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
     const setGrupo = (g) => { setGrupoState(g); try { localStorage.setItem("acllar_grupo", g); } catch (e) {} };
 const [detailOrigin, setDetailOrigin] = useState("fleet");    
 const [globalSede, setGlobalSede] = useState([]);
@@ -15918,7 +15922,7 @@ Backup: ${(parsed.vehicles || []).length} veh\xEDculos, ${(parsed.damages || [])
           onMarkOrdered: handleMarkOrdered
         }
       )
-    ), activeTab === "buscador" && /* @__PURE__ */ React.createElement(BuscadorView, { state: filteredState, onSelectVehicle: (id) => { setSelectedVehicleId(id); setView("detail"); setActiveTab("fleet"); } }), activeTab === "voz" && React.createElement(VozCampaView, { vehicles: state.vehicles, damages: state.damages, onSetEstado: handleSetWorkflowStatus, onLeftUnreviewed: handleLeftUnreviewed, depositLog: state.depositLog, onMarkReturned: handleMarkReturned, onDepositEvent: handleDepositEvent, onMarkAviso: handleMarkAvisoOficina, onOpenVehicle: (id) => { setSelectedVehicleId(id); setView("detail"); setActiveTab("fleet"); } }), activeTab === "stats" && /* @__PURE__ */ React.createElement(StatsView, { state: filteredState, activeTab, quantHistorySnapshot })), /* @__PURE__ */ React.createElement(
+    ), activeTab === "buscador" && /* @__PURE__ */ React.createElement(BuscadorView, { state: filteredState, onSelectVehicle: (id) => { setSelectedVehicleId(id); setView("detail"); setActiveTab("fleet"); } }), activeTab === "voz" && React.createElement(VozCampaView, { vehicles: state.vehicles, damages: state.damages, onSetEstado: handleSetWorkflowStatus, onLeftUnreviewed: handleLeftUnreviewed, depositLog: state.depositLog, onMarkReturned: handleMarkReturned, onDepositEvent: handleDepositEvent, onMarkAviso: handleMarkAvisoOficina, onOpenVehicle: (id) => { setSelectedVehicleId(id); setView("detail"); setActiveTab("fleet"); } }), activeTab === "stats" && /* @__PURE__ */ React.createElement(StatsView, { state: filteredState, activeTab, quantHistorySnapshot }), activeTab === "calendario" && (window.AcllarCalendario ? React.createElement(window.AcllarCalendario, { T, F }) : React.createElement("div", { style: { padding: "40px", textAlign: "center", color: T.inkSoft } }, "No se pudo cargar el calendario. Recarga la p\xE1gina (F5)."))), /* @__PURE__ */ React.createElement(
       VehicleModal,
       {
         open: !!vehicleModal,

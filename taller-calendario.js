@@ -13,6 +13,16 @@
   // ---------- configuración ----------
   const MECANICOS = U.MECANICOS_CAL || [["Ali", "#2563EB"], ["Carlos", "#16A34A"], ["Hugo", "#EA580C"], ["Nicolás", "#9333EA"], ["Agente externo", "#0E7490"]];
   const SIN_MEC = "#64748B";
+  // Calendario único de la empresa: lo ven todos los roles. Citas: crean y cambian admin, taller y comercial (Alquiler solo mira).
+  // Vacaciones: solo el administrador. Salidas y devoluciones de alquiler: copia de solo lectura de HQ (tabla hq_reservas).
+  const rolCal = () => (window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null);
+  const puedeCitas = () => { const r = rolCal(); return !r || ["admin", "taller", "comercial"].includes(r); };
+  const esAdminCal = () => { const r = rolCal(); return !r || r === "admin"; };
+  const CAPAS = [["salidas", "Salidas alquiler", "#15803D", "#F0FDF4"], ["devol", "Devoluciones alquiler", "#C2410C", "#FFF7ED"], ["citas", "Citas de taller", "#2563EB", "#EFF6FF"],
+    ["entregas", "Entrega de vehículos de venta", "#0E7490", "#ECFEFF"], ["vac", "Vacaciones", "#7E22CE", "#FAF5FF"]];
+  const capaC = (k) => CAPAS.find((x) => x[0] === k) || CAPAS[0];
+  const SEDES_BASE = ["Valencia", "Onil", "Castellón", "Alicante"];
+  const vehRes = (r) => r.codigo || r.matricula || "sin vehículo";
   const colorMec = (m) => (MECANICOS.find((x) => x[0] === m) || [null, SIN_MEC])[1];
   const TIPOS = [["taller", "Cita de taller", "🔧"], ["garantia", "Garantía", "🛡"], ["recogida", "Recogida / entrega", "🚐"], ["entrega_vn", "Entrega vehículo nuevo", "🔑"], ["llamada", "Llamada", "📞"], ["bloqueo", "Bloqueo / cerrado", "⛔"], ["otro", "Otro", "•"]];
   const tipoL = (k) => (TIPOS.find((t) => t[0] === k) || [k, k || "—", "•"]);
@@ -95,7 +105,7 @@
   // =====================================================================
   //  Cuadrícula de horas (vistas Día y Semana)
   // =====================================================================
-  function Cuadricula({ T, cols, citas, colDe, onCrear, onMover, onEstirar, onAbrir }) {
+  function Cuadricula({ T, cols, citas, colDe, onCrear, onMover, onEstirar, onAbrir, ro }) {
     const ref = useRef(null);
     const [drag, setDrag] = useState(null); const dragR = useRef(null);
     const alto = (H1 - H0) * PX;
@@ -127,13 +137,14 @@
       const w = `calc((100% - ${GUT}px) / ${cols.length} / ${c._n || 1} - 3px)`;
       const left = `calc(${GUT}px + (100% - ${GUT}px) * ${ci} / ${cols.length} + (100% - ${GUT}px) / ${cols.length} / ${c._n || 1} * ${c._l || 0} + 1px)`;
       return h("div", { key: (fantasma ? "f-" : "") + c.id, "data-cal-cita": fantasma ? undefined : c.id, title: resumenCita(c),
-        onPointerDown: fantasma ? undefined : (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const p = pos(e); set({ modo: "mover", c, s: c._s, dm: 0, ci0: ci, ci, y0: p.y, movido: false }); },
+        onPointerDown: fantasma || ro ? undefined : (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const p = pos(e); set({ modo: "mover", c, s: c._s, dm: 0, ci0: ci, ci, y0: p.y, movido: false }); },
+        onClick: ro && !fantasma ? () => onAbrir(c) : undefined,
         style: { position: "absolute", top: top + "px", height: hgt + "px", left, width: w, borderRadius: "7px", padding: "2px 6px", boxSizing: "border-box", overflow: "hidden", fontSize: "11.5px", lineHeight: 1.25, cursor: "grab", userSelect: "none", zIndex: fantasma ? 5 : 2,
           boxShadow: fantasma ? "0 6px 18px rgba(15,27,46,.35)" : "0 1px 2px rgba(15,27,46,.2)", ...estiloCita(c), ...(fantasma ? { opacity: 0.85 } : drag && drag.c && drag.c.id === c.id && drag.movido ? { opacity: 0.25 } : {}) } },
         h("div", { style: { fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, marca(c), txtHora(s), " ", nomCita(c)),
         hgt > 30 ? h("div", { style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", opacity: 0.95 } }, [vehCita(c), c.garantia && c.garantia.numero].filter(Boolean).join(" · ") || tipoL(c.tipo)[1]) : null,
         hgt > 46 && c.mecanico ? h("div", { style: { fontSize: "10.5px", opacity: 0.9 } }, c.mecanico) : null,
-        fantasma ? null : h("div", { "data-cal-estirar": c.id, onPointerDown: (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); set({ modo: "estirar", c, s: c._s, m1: c._e }); },
+        fantasma || ro ? null : h("div", { "data-cal-estirar": c.id, onPointerDown: (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); set({ modo: "estirar", c, s: c._s, m1: c._e }); },
           style: { position: "absolute", left: 0, right: 0, bottom: 0, height: "7px", cursor: "ns-resize" } }));
     };
     let fantasma = null;
@@ -142,8 +153,8 @@
     return h("div", { style: { position: "relative" } },
       h("div", { ref, "data-cal-grid": "1", style: { position: "relative", height: alto + "px", userSelect: "none", touchAction: "none" } },
         // franjas de horario y líneas de hora
-        cols.map((col, ci) => h("div", { key: "bg" + ci, "data-cal-col": ci, onPointerDown: (e) => { if (e.button !== 0) return; e.preventDefault(); const p = pos(e); const m0 = snapM(p.y); set({ modo: "crear", ci: p.ci, m0, m1: m0 + SNAP, y0: p.y, movido: false }); },
-          style: { position: "absolute", top: 0, bottom: 0, left: izq(ci), width: ancho, borderLeft: `1px solid ${T.border}`, cursor: "cell", background: laborable(col.dia) ? "#EDF0F5" : "#E4E8EF" } },
+        cols.map((col, ci) => h("div", { key: "bg" + ci, "data-cal-col": ci, onPointerDown: (e) => { if (e.button !== 0 || ro) return; e.preventDefault(); const p = pos(e); const m0 = snapM(p.y); set({ modo: "crear", ci: p.ci, m0, m1: m0 + SNAP, y0: p.y, movido: false }); },
+          style: { position: "absolute", top: 0, bottom: 0, left: izq(ci), width: ancho, borderLeft: `1px solid ${T.border}`, cursor: ro ? "default" : "cell", background: laborable(col.dia) ? "#EDF0F5" : "#E4E8EF" } },
           laborable(col.dia) ? TURNOS.map(([a, b]) => h("div", { key: a, style: { position: "absolute", left: 0, right: 0, top: topDe(a) + "px", height: topDe(b) - topDe(a) + "px", background: T.surface } })) : null)),
         Array.from({ length: H1 - H0 + 1 }, (_, i) => h("div", { key: "h" + i, style: { position: "absolute", left: 0, right: 0, top: i * PX + "px", borderTop: `1px solid ${i === 0 ? "transparent" : T.border}`, pointerEvents: "none" } },
           h("span", { style: { position: "absolute", left: "6px", top: "-8px", fontSize: "11px", color: T.inkSoft, background: T.surface, padding: "0 3px" } }, i === 0 ? "" : `${H0 + i}:00`))),
@@ -158,21 +169,30 @@
           `${txtHora(drag.m0)}–${txtHora(drag.movido ? drag.m1 : drag.m0 + DUR_DEF)}`) : null));
   }
 
-  // Fila de citas de todo el día y entregas de vehículos nuevos
-  function FilaTodoDia({ T, cols, citas, entregas, colDe, colEntrega, onAbrir, onEntrega }) {
-    const hay = citas.some((c) => c.todo_dia && colDe(c) >= 0) || entregas.some((m) => colEntrega(m) >= 0);
+  // Marca de un día (entrega, vacaciones, salida o devolución de alquiler): { k, dia, orden, txt, corto, title, color, bg, attr, onClick }
+  const Extra = ({ x, corto, ancho }) => h("button", { key: x.k, ...(x.attr || {}), title: x.title, onClick: x.onClick,
+    style: { border: `1px ${x.solido ? "solid" : "dashed"} ${x.color}`, background: x.bg, color: x.color, borderRadius: "6px", padding: corto ? "1px 5px" : "2px 6px", fontSize: corto ? "11px" : "11.5px", fontWeight: 800, textAlign: "left", cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: ancho || "100%" } }, corto ? x.corto || x.txt : x.txt);
+  // Fila de citas de todo el día y marcas del día. En la vista Día (columnas = mecánicos) las marcas van en una sola franja.
+  function FilaTodoDia({ T, cols, citas, extras, colDe, onAbrir, unaFila }) {
+    const colEx = (x) => cols.findIndex((c) => keyD(c.dia) === x.dia);
+    const hay = citas.some((c) => c.todo_dia && colDe(c) >= 0) || extras.some((x) => colEx(x) >= 0);
     if (!hay) return null;
-    return h("div", { style: { display: "grid", gridTemplateColumns: `${GUT}px repeat(${cols.length}, 1fr)`, borderBottom: `1px solid ${T.border}`, background: T.surface } },
-      h("div", { style: { fontSize: "10.5px", color: T.inkSoft, padding: "4px", alignSelf: "center" } }, "Todo el día"),
-      cols.map((col, ci) => h("div", { key: ci, style: { borderLeft: `1px solid ${T.border}`, padding: "3px", display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 } },
-        citas.filter((c) => c.todo_dia && colDe(c) === ci).map((c) => h("button", { key: c.id, "data-cal-cita": c.id, title: resumenCita(c), onClick: () => onAbrir(c), style: { border: "none", borderRadius: "6px", padding: "2px 6px", fontSize: "11.5px", fontWeight: 700, textAlign: "left", cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...estiloCita(c) } }, marca(c), nomCita(c))),
-        entregas.filter((m) => colEntrega(m) === ci).map((m) => h("button", { key: m.id, "data-cal-entrega": m.id, title: `Entrega comprometida · ${m.numero} · ${vehTxt(m.vehiculo)}`, onClick: () => onEntrega(m), style: { border: `1px dashed #0E7490`, background: "#ECFEFF", color: "#0E7490", borderRadius: "6px", padding: "2px 6px", fontSize: "11.5px", fontWeight: 800, textAlign: "left", cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, `🔑 Entrega ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""}`)))));
+    const exDia = unaFila ? extras.filter((x) => colEx(x) >= 0) : [];
+    return h("div", { style: { borderBottom: `1px solid ${T.border}`, background: T.surface } },
+      unaFila && exDia.length ? h("div", { "data-cal-franja": "1", style: { display: "grid", gridTemplateColumns: `${GUT}px 1fr`, borderBottom: `1px solid ${T.border}` } },
+        h("div", { style: { fontSize: "10.5px", color: T.inkSoft, padding: "4px", alignSelf: "center" } }, "Del día"),
+        h("div", { style: { display: "flex", flexWrap: "wrap", gap: "3px", padding: "3px", borderLeft: `1px solid ${T.border}` } }, exDia.map((x) => h(Extra, { key: x.k, x, ancho: "320px" })))) : null,
+      h("div", { style: { display: "grid", gridTemplateColumns: `${GUT}px repeat(${cols.length}, 1fr)` } },
+        h("div", { style: { fontSize: "10.5px", color: T.inkSoft, padding: "4px", alignSelf: "center" } }, "Todo el día"),
+        cols.map((col, ci) => h("div", { key: ci, style: { borderLeft: `1px solid ${T.border}`, padding: "3px", display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 } },
+          citas.filter((c) => c.todo_dia && colDe(c) === ci).map((c) => h("button", { key: c.id, "data-cal-cita": c.id, title: resumenCita(c), onClick: () => onAbrir(c), style: { border: "none", borderRadius: "6px", padding: "2px 6px", fontSize: "11.5px", fontWeight: 700, textAlign: "left", cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...estiloCita(c) } }, marca(c), nomCita(c))),
+          unaFila ? null : extras.filter((x) => colEx(x) === ci).map((x) => h(Extra, { key: x.k, x }))))));
   }
 
   // =====================================================================
   //  Vista Mes
   // =====================================================================
-  function VistaMes({ T, fecha, citas, entregas, onDia, onAbrir, onNueva, onMoverDia, onEntrega }) {
+  function VistaMes({ T, fecha, citas, extras, onDia, onAbrir, onNueva, onMoverDia, ro }) {
     const ini = lunes(new Date(fecha.getFullYear(), fecha.getMonth(), 1));
     const dias = Array.from({ length: 42 }, (_, i) => addD(ini, i));
     const hoy = new Date();
@@ -181,14 +201,14 @@
       h("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${T.border}` } }, ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"].map((d) => h("div", { key: d, style: { padding: "6px", fontSize: "11px", fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", textAlign: "center" } }, d))),
       h("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gridAutoRows: "minmax(108px, auto)" } },
         dias.map((d) => { const k = keyD(d); const xs = citas.filter((c) => mismo(new Date(c.inicio), d)).sort((a, b) => (b.todo_dia - a.todo_dia) || new Date(a.inicio) - new Date(b.inicio));
-          const en = entregas.filter((m) => m.fecha_entrega === k); const otros = d.getMonth() !== fecha.getMonth(); const MAX = 4; const todos = [...en.map((m) => ({ _ent: m })), ...xs];
-          return h("div", { key: k, "data-cal-dia": k, onDoubleClick: (e) => { if (e.target === e.currentTarget) onNueva(d); },
+          const en = extras.filter((x) => x.dia === k); const otros = d.getMonth() !== fecha.getMonth(); const MAX = 5; const todos = [...en.map((x) => ({ _ex: x })), ...xs];
+          return h("div", { key: k, "data-cal-dia": k, onDoubleClick: (e) => { if (e.target === e.currentTarget && !ro) onNueva(d); },
             onDragOver: (e) => { e.preventDefault(); setSobre(k); }, onDragLeave: () => setSobre((s) => (s === k ? null : s)), onDrop: (e) => { e.preventDefault(); setSobre(null); const id = e.dataTransfer.getData("text/plain"); if (id) onMoverDia(id, d); },
             style: { borderRight: `1px solid ${T.border}`, borderBottom: `1px solid ${T.border}`, padding: "4px", display: "flex", flexDirection: "column", gap: "2px", minWidth: 0, background: sobre === k ? "#EEF2FF" : !laborable(d) ? "#F5F7FB" : T.surface, opacity: otros ? 0.55 : 1 } },
             h("button", { onClick: () => onDia(d), style: { alignSelf: "flex-start", border: "none", cursor: "pointer", fontSize: "12px", fontWeight: 800, borderRadius: "50%", width: "24px", height: "24px", background: mismo(d, hoy) ? T.rust : "transparent", color: mismo(d, hoy) ? "#fff" : T.ink } }, d.getDate()),
-            todos.slice(0, MAX).map((x) => x._ent
-              ? h("button", { key: "e" + x._ent.id, onClick: () => onEntrega(x._ent), style: { border: `1px dashed #0E7490`, background: "#ECFEFF", color: "#0E7490", borderRadius: "5px", padding: "1px 5px", fontSize: "11px", fontWeight: 800, textAlign: "left", cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, `🔑 ${x._ent.numero}`)
-              : h("div", { key: x.id, "data-cal-cita": x.id, draggable: true, onDragStart: (e) => e.dataTransfer.setData("text/plain", x.id), onClick: () => onAbrir(x), title: resumenCita(x),
+            todos.slice(0, MAX).map((x) => x._ex
+              ? h(Extra, { key: x._ex.k, x: x._ex, corto: true })
+              : h("div", { key: x.id, "data-cal-cita": x.id, draggable: !ro, onDragStart: (e) => e.dataTransfer.setData("text/plain", x.id), onClick: () => onAbrir(x), title: resumenCita(x),
                   style: { display: "flex", gap: "4px", alignItems: "center", borderRadius: "5px", padding: "1px 5px", fontSize: "11px", cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...(x.todo_dia ? estiloCita(x) : { color: T.ink, opacity: x.estado === "anulada" ? 0.45 : 1, textDecoration: x.estado === "anulada" ? "line-through" : "none" }) } },
                   x.todo_dia ? null : h("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: x.tipo === "bloqueo" ? "#475569" : colorMec(x.mecanico), flex: "0 0 auto" } }),
                   h("span", { style: { overflow: "hidden", textOverflow: "ellipsis" } }, marca(x), x.todo_dia ? "" : hm(new Date(x.inicio)) + " ", h("b", null, nomCita(x))))),
@@ -198,10 +218,10 @@
   // =====================================================================
   //  Vista Agenda (lista) — también para los resultados del buscador
   // =====================================================================
-  function VistaAgenda({ T, citas, entregas, onAbrir, onEntrega, vacio }) {
+  function VistaAgenda({ T, citas, extras, onAbrir, vacio, desde }) {
     const grupos = {};
     citas.forEach((c) => { const k = keyD(new Date(c.inicio)); (grupos[k] = grupos[k] || { c: [], e: [] }).c.push(c); });
-    (entregas || []).forEach((m) => { (grupos[m.fecha_entrega] = grupos[m.fecha_entrega] || { c: [], e: [] }).e.push(m); });
+    (extras || []).forEach((x) => { if (desde && x.dia < desde) return; (grupos[x.dia] = grupos[x.dia] || { c: [], e: [] }).e.push(x); });
     const ks = Object.keys(grupos).sort();
     if (!ks.length) return h("div", { style: { padding: "40px", textAlign: "center", color: T.inkSoft, border: `1px dashed ${T.border}`, borderRadius: "12px", background: T.surface } }, vacio || "No hay citas.");
     const hoy = new Date();
@@ -210,7 +230,7 @@
         return h("div", { key: k, style: { display: "grid", gridTemplateColumns: "130px 1fr", borderTop: `1px solid ${T.border}` } },
           h("div", { style: { padding: "10px 12px", fontWeight: 800, fontSize: "13px", color: mismo(d, hoy) ? T.rust : T.ink } }, `${DIAS[d.getDay()]} ${d.getDate()}`, h("div", { style: { fontSize: "11.5px", color: T.inkSoft, fontWeight: 600 } }, `${MESES[d.getMonth()]} ${d.getFullYear()}`)),
           h("div", null,
-            g.e.map((m) => h("button", { key: m.id, onClick: () => onEntrega(m), style: { display: "flex", width: "100%", gap: "10px", alignItems: "center", padding: "8px 12px", border: "none", borderBottom: `1px solid ${T.border}`, background: "#ECFEFF", cursor: "pointer", textAlign: "left", fontSize: "13px", color: "#0E7490", fontWeight: 700 } }, `🔑 Entrega comprometida ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""} · ${vehTxt(m.vehiculo)}`)),
+            g.e.map((x) => h("button", { key: x.k, ...(x.attr || {}), title: x.title, onClick: x.onClick, style: { display: "flex", width: "100%", gap: "10px", alignItems: "center", padding: "7px 12px", border: "none", borderBottom: `1px solid ${T.border}`, background: x.bg, cursor: "pointer", textAlign: "left", fontSize: "13px", color: x.color, fontWeight: 700 } }, x.largo || x.txt)),
             g.c.sort((a, b) => (b.todo_dia - a.todo_dia) || new Date(a.inicio) - new Date(b.inicio)).map((c) => h("button", { key: c.id, "data-cal-cita": c.id, onClick: () => onAbrir(c),
               style: { display: "grid", gridTemplateColumns: "110px 14px 1fr auto", width: "100%", gap: "10px", alignItems: "center", padding: "8px 12px", border: "none", borderBottom: `1px solid ${T.border}`, background: "transparent", cursor: "pointer", textAlign: "left", fontSize: "13px", color: T.ink, opacity: c.estado === "anulada" ? 0.5 : 1 } },
               h("span", { style: { fontWeight: 700 } }, horaCita(c)),
@@ -402,7 +422,7 @@
   // =====================================================================
   //  Ficha de una cita
   // =====================================================================
-  function Detalle({ T, F, cita, onClose, onEditar, onDuplicar, onCambiado, onCliente }) {
+  function Detalle({ T, F, cita, onClose, onEditar, onDuplicar, onCambiado, onCliente, ro }) {
     const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(false); const [hist, setHist] = useState([]); const [lineas, setLineas] = useState([]);
     const c = cita;
     useEffect(() => { let vivo = true; if (!c.garantia_id) { setLineas([]); return; }
@@ -432,17 +452,18 @@
         h(Trabajo, { T, c, lineas }),
         h(Box, { T },
           h("div", { "data-cal-det-mec": "1", style: { padding: "4px 0 8px" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "6px" } }, "Mecánico (pulsa para asignar)"),
-            U.ElegirMecanico ? h(U.ElegirMecanico, { T, value: c.mecanico, disabled: trab, compacto: true, onChange: (m) => { if ((m || null) !== (c.mecanico || null)) upd({ mecanico: m }, m ? `Asignada a ${m}.` : "Sin mecánico."); } })
+            U.ElegirMecanico && !ro ? h(U.ElegirMecanico, { T, value: c.mecanico, disabled: trab, compacto: true, onChange: (m) => { if ((m || null) !== (c.mecanico || null)) upd({ mecanico: m }, m ? `Asignada a ${m}.` : "Sin mecánico."); } })
               : h("span", { style: { fontWeight: 700 } }, c.mecanico || "Sin asignar")),
-          c.cliente ? linea("Cliente", h("span", null, link(nombreCli(c.cliente), () => onCliente(c.cliente.id), "cliente"), telsDe(c.cliente).length ? h("span", { style: { color: T.inkSoft } }, " · " + telsDe(c.cliente).join(" · ")) : null)) : null,
+          c.cliente && ro ? linea("Cliente", nombreCli(c.cliente)) : null,
+          c.cliente && !ro ? linea("Cliente", h("span", null, link(nombreCli(c.cliente), () => onCliente(c.cliente.id), "cliente"), telsDe(c.cliente).length ? h("span", { style: { color: T.inkSoft } }, " · " + telsDe(c.cliente).join(" · ")) : null)) : null,
           linea("Vehículo", vehCita(c) + (c.vehiculo && asVeh(c.vehiculo).bastidor ? " · bastidor " + asVeh(c.vehiculo).bastidor : "")),
-          c.caso ? linea("Caso", link(`${lblTipos(c.caso.tipo)} · ${U.est ? U.est(c.caso.estado).l : c.caso.estado} →`, () => irA("clientes", { acllar_crm_abrir_caso: c.caso.id }), "caso")) : null,
-          c.garantia ? linea("Garantía", link(`${c.garantia.numero} →`, () => irA("garantias", { acllar_garantia_abrir: c.garantia.id }), "garantia")) : null,
-          c.montaje_id ? linea("Vehículo nuevo", link("Abrir expediente →", () => irA("montajes", { acllar_montaje_abrir: c.montaje_id }), "montaje")) : null,
+          c.caso && !ro ? linea("Caso", link(`${lblTipos(c.caso.tipo)} · ${U.est ? U.est(c.caso.estado).l : c.caso.estado} →`, () => irA("clientes", { acllar_crm_abrir_caso: c.caso.id }), "caso")) : null,
+          c.garantia && !ro ? linea("Garantía", link(`${c.garantia.numero} →`, () => irA("garantias", { acllar_garantia_abrir: c.garantia.id }), "garantia")) : null,
+          c.montaje_id && !ro ? linea("Vehículo nuevo", link("Abrir expediente →", () => irA("montajes", { acllar_montaje_abrir: c.montaje_id }), "montaje")) : null,
           null),
-        c.cliente && c.estado === "programada" ? h(Box, { T }, h(Lbl, { T }, "Recordar la cita al cliente"),
+        c.cliente && c.estado === "programada" && !ro ? h(Box, { T }, h(Lbl, { T }, "Recordar la cita al cliente"),
           h("div", { style: { display: "flex", gap: "8px" } }, h("button", { "data-cal-wa": "1", disabled: trab, onClick: () => avisar("wa"), style: { ...btn(T, "wa"), flex: 1 } }, "💬 WhatsApp"), h("button", { "data-cal-mail": "1", disabled: trab, onClick: () => avisar("mail"), style: { ...btn(T, "s"), flex: 1 } }, "✉ Email"))) : null,
-        h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+        ro ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Las citas de taller las gestionan el taller y los comerciales.") : h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
           h("button", { "data-cal-editar": "1", onClick: onEditar, style: btn(T, "p") }, "✎ Cambiar"),
           h("button", { "data-cal-duplicar": "1", onClick: onDuplicar, style: btn(T, "s") }, "⧉ Duplicar"),
           c.estado === "programada" ? h(React.Fragment, null,
@@ -456,6 +477,47 @@
   }
 
   // =====================================================================
+  //  Ficha breve (reserva de HQ, entrega o vacaciones) y editor de vacaciones
+  // =====================================================================
+  function Info({ T, F, titulo, color, lineas, pie, acciones, onClose }) {
+    return h(Drawer, { T, onClose, label: titulo, width: 460 },
+      h("div", { style: { background: T.surface, padding: "18px 20px", borderBottom: `1px solid ${T.border}`, borderTop: `5px solid ${color || T.rust}`, display: "flex", justifyContent: "space-between", alignItems: "center" } },
+        h("div", { style: { fontFamily: F.display, fontSize: "20px", fontWeight: 800 } }, titulo),
+        h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×")),
+      h("div", { "data-cal-info": "1", style: { padding: "16px 20px", display: "flex", flexDirection: "column", gap: "4px" } },
+        lineas.filter((x) => x && x[1]).map(([k, v]) => h("div", { key: k, style: { display: "grid", gridTemplateColumns: "130px 1fr", gap: "10px", fontSize: "13.5px", padding: "4px 0", borderBottom: `1px solid ${T.border}` } }, h("span", { style: { color: T.inkSoft } }, k), h("span", { style: { fontWeight: 600 } }, v))),
+        acciones || null,
+        pie ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "8px" } }, pie) : null));
+  }
+  function VacEditor({ T, F, inicial, personas, onClose, onSaved }) {
+    const I = inp(T);
+    const [d, setD] = useState({ persona: inicial.persona || "", desde: inicial.desde || keyD(new Date()), hasta: inicial.hasta || inicial.desde || keyD(new Date()), nota: inicial.nota || "" });
+    const [err, setErr] = useState(""); const [g, setG] = useState(false);
+    const setK = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value, ...(k === "desde" && x.hasta < e.target.value ? { hasta: e.target.value } : {}) }));
+    const guardar = async (extra) => {
+      setErr(""); if (!d.persona.trim()) { setErr("Escribe quién está de vacaciones."); return; } if (d.hasta < d.desde) { setErr("La fecha final no puede ser anterior a la inicial."); return; }
+      setG(true); const row = { persona: d.persona.trim(), desde: d.desde, hasta: d.hasta, nota: d.nota.trim() || null, anulada: false, ...(extra || {}) };
+      const r = inicial.id ? await sb().from("vacaciones").update(row).eq("id", inicial.id) : await sb().from("vacaciones").insert(row);
+      setG(false); if (r.error) { setErr("No se pudo guardar: " + r.error.message); return; } onSaved(extra && extra.anulada ? "Vacaciones anuladas." : inicial.id ? "Vacaciones guardadas." : `Vacaciones de ${row.persona} apuntadas.`);
+    };
+    return h("div", { role: "dialog", "aria-label": "Vacaciones", style: { position: "fixed", inset: 0, zIndex: 1260, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "60px 12px" } },
+      h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
+      h("div", { style: { position: "relative", width: "min(480px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, borderTop: "5px solid #7E22CE", padding: "22px", display: "flex", flexDirection: "column", gap: "12px", fontFamily: F.body, color: T.ink } },
+        h("div", { style: { fontFamily: F.display, fontSize: "22px", fontWeight: 800 } }, inicial.id ? "Vacaciones" : "Apuntar vacaciones"),
+        h(Field, { T, label: "Persona" }, h("input", { "aria-label": "Persona", list: "cal-personas", value: d.persona, onChange: setK("persona"), placeholder: "Nombre", style: I }),
+          h("datalist", { id: "cal-personas" }, personas.map((x) => h("option", { key: x, value: x })))),
+        h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
+          h(Field, { T, label: "Desde" }, h("input", { type: "date", "aria-label": "Desde", value: d.desde, onChange: setK("desde"), style: I })),
+          h(Field, { T, label: "Hasta (incluido)" }, h("input", { type: "date", "aria-label": "Hasta", value: d.hasta, min: d.desde, onChange: setK("hasta"), style: I }))),
+        h(Field, { T, label: "Nota (opcional)" }, h("input", { "aria-label": "Nota", value: d.nota, onChange: setK("nota"), style: I })),
+        err ? h("div", { style: { color: T.danger, fontSize: "13px" } }, err) : null,
+        h("div", { style: { display: "flex", justifyContent: "space-between", gap: "10px" } },
+          inicial.id ? h("button", { "data-cal-vac-anular": "1", disabled: g, onClick: () => { if (window.confirm("¿Anular estas vacaciones? No se borran: quedan anuladas.")) guardar({ anulada: true }); }, style: { ...btn(T, "s"), color: T.danger } }, "Anular") : h("span"),
+          h("span", { style: { display: "flex", gap: "8px" } }, h("button", { onClick: onClose, style: btn(T) }, "Cancelar"),
+            h("button", { "data-cal-vac-guardar": "1", disabled: g, onClick: () => guardar(), style: btn(T, "p") }, g ? "Guardando…" : "Guardar")))));
+  }
+
+  // =====================================================================
   //  Pantalla principal
   // =====================================================================
   function Calendario({ T, F }) {
@@ -466,6 +528,13 @@
     const [ocultos, setOcultos] = useState(() => { try { return new Set(JSON.parse(lsGet("acllar_cal_ocultos") || "[]")); } catch (e) { return new Set(); } });
     const [verAnuladas, setVerAnuladas] = useState(false);
     const [citas, setCitas] = useState([]); const [entregas, setEntregas] = useState([]); const [cargando, setCargando] = useState(true); const [err, setErr] = useState("");
+    const [reservas, setReservas] = useState([]); const [vacs, setVacs] = useState([]);
+    const [info, setInfo] = useState(null); const [vacEd, setVacEd] = useState(null);
+    const ro = !puedeCitas(); const admin = esAdminCal();
+    const [capas, setCapas] = useState(() => { const def = Object.fromEntries(CAPAS.map((c) => [c[0], true])); try { return { ...def, ...JSON.parse(lsGet("acllar_cal_capas") || "{}") }; } catch (e) { return def; } });
+    const [sedesOff, setSedesOff] = useState(() => { try { return new Set(JSON.parse(lsGet("acllar_cal_sedes_ocultas") || "[]")); } catch (e) { return new Set(); } });
+    useEffect(() => { lsSet("acllar_cal_capas", JSON.stringify(capas)); }, [capas]);
+    useEffect(() => { lsSet("acllar_cal_sedes_ocultas", JSON.stringify([...sedesOff])); }, [sedesOff]);
     const [q, setQ] = useState(""); const [busq, setBusq] = useState(null);
     const [editor, setEditor] = useState(null); const [abierta, setAbierta] = useState(null); const [fichaId, setFichaId] = useState(null);
     const [colocar, setColocar] = useState(null);       // cita a colocar que viene de un caso o una garantía
@@ -491,6 +560,8 @@
     };
     const completar = async (xs) => {
       const ids = (k) => [...new Set(xs.map((x) => x[k]).filter(Boolean))];
+      if (ro) { const n = ids("cliente_id").length ? await sb().rpc("cal_nombres", { p_ids: ids("cliente_id") }) : { data: [] }; const N = Object.fromEntries(((n && n.data) || []).map((x) => [x.id, x]));
+        return xs.map((x) => ({ ...x, estado: x.estado || "programada", cliente: N[x.cliente_id] || null, caso: null, garantia: null })); }
       const [cl, ca, ga] = await Promise.all([
         ids("cliente_id").length ? sb().from("crm_clientes").select("id,nombre,apellidos,telefono,movil,email,ciudad,vehiculos,bc_no").in("id", ids("cliente_id")) : { data: [] },
         ids("caso_id").length ? sb().from("crm_casos").select("id,estado,tipo,consulta,vehiculo,piezas_previstas").in("id", ids("caso_id")) : { data: [] },
@@ -505,11 +576,16 @@
         const [a, b] = rango();
         const r = await sb().from("citas").select("*").lt("inicio", b.toISOString()).gte("fin", a.toISOString()).order("inicio").limit(1500);
         if (r.error) throw r.error;
-        const m = await sb().from("montajes").select("id,numero,vehiculo,cliente_id,fecha_entrega,estado").gte("fecha_entrega", keyD(a)).lt("fecha_entrega", keyD(b)).not("estado", "in", "(entregado,cancelado)").limit(200);
-        const ents = m.data || [];
+        const m = await sb().rpc("cal_entregas", { p_desde: keyD(a), p_hasta: keyD(b) });
+        const ents = (m && Array.isArray(m.data) ? m.data : []);
         const cids = [...new Set(ents.map((x) => x.cliente_id).filter(Boolean))];
-        const cl = cids.length ? await sb().from("crm_clientes").select("id,nombre,apellidos").in("id", cids) : { data: [] };
-        setEntregas(ents.map((x) => ({ ...x, cliente: (cl.data || []).find((y) => y.id === x.cliente_id) || null })));
+        const cl = cids.length ? await sb().rpc("cal_nombres", { p_ids: cids }) : { data: [] };
+        const A = a.toISOString(), B = b.toISOString();
+        const [hq, va] = await Promise.all([
+          sb().from("hq_reservas").select("*").eq("activo", true).or(`and(salida_at.gte.${A},salida_at.lt.${B}),and(devolucion_at.gte.${A},devolucion_at.lt.${B})`).limit(3000),
+          sb().from("vacaciones").select("*").eq("anulada", false).lte("desde", keyD(addD(b, -1))).gte("hasta", keyD(a)).limit(500)]);
+        setReservas((hq && hq.data) || []); setVacs((va && va.data) || []);
+        setEntregas(ents.map((x) => ({ ...x, cliente: ((cl && cl.data) || []).find((y) => y.id === x.cliente_id) || null })));
         setCitas(await completar(r.data || []));
       } catch (e) { setErr("No se pudo cargar el calendario: " + (e.message || e)); }
       setCargando(false);
@@ -528,11 +604,35 @@
     const mover = (n) => setFecha((f) => vista === "dia" ? addD(f, n) : vista === "semana" ? addD(f, 7 * n) : vista === "mes" ? new Date(f.getFullYear(), f.getMonth() + n, 1) : addD(f, 30 * n));
     useEffect(() => { const f = (e) => { const tg = e.target && e.target.tagName; if (/INPUT|TEXTAREA|SELECT/.test(tg) || e.ctrlKey || e.metaKey || e.altKey || editor || abierta) return;
         const k = e.key.toLowerCase(); if (k === "t") setFecha(d0(new Date())); else if (k === "d") setVista("dia"); else if (k === "s" || k === "w") setVista("semana"); else if (k === "m") setVista("mes"); else if (k === "a") setVista("agenda");
-        else if (e.key === "ArrowLeft") mover(-1); else if (e.key === "ArrowRight") mover(1); else if (k === "c" || k === "n") nueva(); else return; e.preventDefault(); };
+        else if (e.key === "ArrowLeft") mover(-1); else if (e.key === "ArrowRight") mover(1); else if ((k === "c" || k === "n") && !ro) nueva(); else return; e.preventDefault(); };
       window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [vista, editor, abierta, colocar]);
     // Filtros
     const visible = (c) => (verAnuladas || c.estado !== "anulada") && !ocultos.has(c.mecanico || "__sin");
-    const vis = citas.filter(visible);
+    const vis = capas.citas ? citas.filter(visible) : [];
+    const togCapa = (k) => setCapas((c) => ({ ...c, [k]: !c[k] }));
+    const togSede = (k) => setSedesOff((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+    const sedes = useMemo(() => [...new Set([...SEDES_BASE, ...reservas.flatMap((r) => [r.sede_salida, r.sede_devolucion]).filter(Boolean)])], [reservas]);
+    const fDM = (x) => { const d = typeof x === "string" && x.length === 10 ? deKey(x) : new Date(x); return `${DIAS_C[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`; };
+    const abrirReserva = (r, que) => setInfo({ titulo: `${que === "salida" ? "↗ Salida" : "↙ Devolución"} · ${vehRes(r)}`, color: capaC(que === "salida" ? "salidas" : "devol")[2],
+      lineas: [["Reserva", r.numero], ["Cliente", r.cliente], ["Vehículo", r.vehiculo || (r.matricula ? r.matricula : "Sin vehículo asignado todavía")], ["Clase", r.clase],
+        ["Salida", r.salida_at ? `${fDM(r.salida_at)} · ${hm(new Date(r.salida_at))} · ${r.sede_salida || ""}` : null], ["Devolución", r.devolucion_at ? `${fDM(r.devolucion_at)} · ${hm(new Date(r.devolucion_at))} · ${r.sede_devolucion || ""}` : null],
+        ["Estado en HQ", { open: "Confirmada", rental: "En alquiler", completed: "Terminada" }[r.estado] || r.estado]],
+      pie: "Dato de HQ (solo lectura, se actualiza cada 10 minutos). Para cambiar la reserva, hazlo en HQ." });
+    const abrirEnt = (m) => ro ? setInfo({ titulo: `🔑 Entrega ${m.numero}`, color: capaC("entregas")[2], lineas: [["Cliente", m.cliente ? nombreCli(m.cliente) : null], ["Vehículo", vehTxt(m.vehiculo)], ["Entrega comprometida", fDM(m.fecha_entrega)]], pie: "Expediente de vehículo nuevo (lo llevan el taller y los comerciales)." }) : abrirEntrega(m);
+    const abrirVac = (v) => admin ? setVacEd(v) : setInfo({ titulo: `🏖 Vacaciones · ${v.persona}`, color: capaC("vac")[2], lineas: [["Persona", v.persona], ["Desde", fDM(v.desde)], ["Hasta (incluido)", fDM(v.hasta)], ["Nota", v.nota]] });
+    const extras = useMemo(() => { const xs = []; const sedeOk = (x) => !sedesOff.has(x || "—");
+      if (capas.vac) vacs.forEach((v) => { for (let d = deKey(v.desde), n = 0; keyD(d) <= v.hasta && n < 400; d = addD(d, 1), n++) { const [, , col, bg] = capaC("vac");
+        xs.push({ k: "v" + v.id + keyD(d), dia: keyD(d), orden: -3, txt: `🏖 ${v.persona}`, largo: `🏖 Vacaciones · ${v.persona}${v.nota ? " · " + v.nota : ""}`, title: `Vacaciones de ${v.persona}: del ${fDM(v.desde)} al ${fDM(v.hasta)}${v.nota ? " · " + v.nota : ""}`, color: col, bg, solido: true, attr: { "data-cal-vac": v.id }, onClick: () => abrirVac(v) }); } });
+      if (capas.entregas) entregas.forEach((m) => { const [, , col, bg] = capaC("entregas");
+        xs.push({ k: "e" + m.id, dia: m.fecha_entrega, orden: -2, txt: `🔑 Entrega ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""}`, corto: `🔑 ${m.numero}`, largo: `🔑 Entrega comprometida ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""} · ${vehTxt(m.vehiculo)}`, title: `Entrega comprometida · ${m.numero} · ${vehTxt(m.vehiculo)}`, color: col, bg, attr: { "data-cal-entrega": m.id }, onClick: () => abrirEnt(m) }); });
+      reservas.forEach((r) => {
+        [["salidas", "salida", r.salida_at, r.sede_salida, "↗"], ["devol", "devolucion", r.devolucion_at, r.sede_devolucion, "↙"]].forEach(([capa, que, at, sede, ic]) => {
+          if (!capas[capa] || !at || !sedeOk(sede)) return; const d = new Date(at); const [, , col, bg] = capaC(capa);
+          xs.push({ k: que[0] + r.id, dia: keyD(d), orden: minDe(d), txt: `${ic} ${hm(d)} ${vehRes(r)} · ${sede || ""}`, corto: `${ic} ${hm(d)} ${vehRes(r)}`,
+            largo: `${ic} ${hm(d)} · ${que === "salida" ? "Salida" : "Devolución"} ${vehRes(r)} · ${sede || ""} · ${r.cliente || ""} · ${r.numero}`, title: `${que === "salida" ? "Salida" : "Devolución"} · ${r.numero} · ${r.cliente || ""} · ${r.vehiculo || "sin vehículo"} · ${sede || ""}`,
+            color: col, bg, attr: { [que === "salida" ? "data-cal-salida" : "data-cal-devol"]: r.id }, onClick: () => abrirReserva(r, que === "salida" ? "salida" : "devol") }); }); });
+      return xs.sort((a, b) => a.orden - b.orden); }, [reservas, vacs, entregas, capas, sedesOff, ro, admin]);
+    const personas = useMemo(() => [...new Set([...MECANICOS.map((m) => m[0]).filter((x) => x !== "Agente externo"), ...vacs.map((v) => v.persona)])], [vacs]);
     const togMec = (k) => setOcultos((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
     // Acciones
     const base = (ini, fin, extra) => ({ inicio: ini.toISOString(), fin: fin.toISOString(), tipo: colocar && colocar.garantia_id ? "garantia" : "taller", ...(colocar ? { cliente: colocar.cliente, caso_id: colocar.caso_id, garantia_id: colocar.garantia_id, vehiculo: colocar.vehiculo } : {}), ...(extra || {}) });
@@ -550,11 +650,11 @@
     const abrirEntrega = (m) => irA("montajes", { acllar_montaje_abrir: m.id });
     // Columnas
     const mecsVis = [...MECANICOS.map((m) => m[0]), null].filter((m) => !ocultos.has(m || "__sin"));
-    let cols = [], colDe = () => -1, colEnt = () => -1;
+    let cols = [], colDe = () => -1;
     if (vista === "dia") { cols = mecsVis.map((m) => ({ dia: fecha, mec: m, label: m || "Sin asignar", color: m ? colorMec(m) : SIN_MEC }));
-      colDe = (c) => mismo(new Date(c.inicio), fecha) ? cols.findIndex((x) => x.mec === (c.mecanico || null)) : -1; colEnt = (m) => (m.fecha_entrega === keyD(fecha) ? cols.length - 1 : -1); }
-    if (vista === "semana") { const l = lunes(fecha); const dias = Array.from({ length: 7 }, (_, i) => addD(l, i)).filter((d, i) => i < 5 || vis.some((c) => mismo(new Date(c.inicio), d)));
-      cols = dias.map((d) => ({ dia: d, label: `${DIAS_C[d.getDay()]} ${d.getDate()}` })); colDe = (c) => cols.findIndex((x) => mismo(x.dia, new Date(c.inicio))); colEnt = (m) => cols.findIndex((x) => keyD(x.dia) === m.fecha_entrega); }
+      colDe = (c) => mismo(new Date(c.inicio), fecha) ? cols.findIndex((x) => x.mec === (c.mecanico || null)) : -1; }
+    if (vista === "semana") { const l = lunes(fecha); const dias = Array.from({ length: 7 }, (_, i) => addD(l, i)).filter((d, i) => i < 5 || vis.some((c) => mismo(new Date(c.inicio), d)) || extras.some((x) => x.dia === keyD(d)));
+      cols = dias.map((d) => ({ dia: d, label: `${DIAS_C[d.getDay()]} ${d.getDate()}` })); colDe = (c) => cols.findIndex((x) => mismo(x.dia, new Date(c.inicio))); }
     const titulo = vista === "dia" ? `${DIAS[fecha.getDay()]} ${fecha.getDate()} de ${MESES[fecha.getMonth()]} de ${fecha.getFullYear()}`
       : vista === "semana" ? (() => { const a = lunes(fecha), b = addD(a, 6); return a.getMonth() === b.getMonth() ? `${a.getDate()} – ${b.getDate()} de ${MESES[a.getMonth()]} ${a.getFullYear()}` : `${a.getDate()} ${MESES[a.getMonth()].slice(0, 3)} – ${b.getDate()} ${MESES[b.getMonth()].slice(0, 3)} ${b.getFullYear()}`; })()
       : vista === "mes" ? `${MESES[fecha.getMonth()]} ${fecha.getFullYear()}` : `Desde el ${fecha.getDate()} de ${MESES[fecha.getMonth()]}`;
@@ -572,7 +672,8 @@
         h("input", { type: "search", "data-cal-buscar": "1", "aria-label": "Buscar citas", value: q, onChange: (e) => setQ(e.target.value), placeholder: "Buscar cliente, matrícula, nº…", style: { ...inp(T), width: "220px", padding: "7px 10px" } }),
         h("div", { style: { display: "flex", gap: "2px", background: T.bg, borderRadius: "10px", padding: "3px" } },
           [["dia", "Día"], ["semana", "Semana"], ["mes", "Mes"], ["agenda", "Agenda"]].map(([k, l]) => h("button", { key: k, "data-cal-vista": k, onClick: () => setVista(k), style: { border: "none", borderRadius: "8px", padding: "6px 12px", cursor: "pointer", fontSize: "13px", fontWeight: 800, background: vista === k ? T.surface : "transparent", color: vista === k ? T.ink : T.inkSoft, boxShadow: vista === k ? "0 1px 3px rgba(15,27,46,.15)" : "none" } }, l))),
-        h("button", { "data-cal-nueva": "1", onClick: () => nueva(), style: { ...btn(T, "p"), padding: "7px 14px" } }, "+ Nueva cita")),
+        admin ? h("button", { "data-cal-vac-nueva": "1", onClick: () => setVacEd({ desde: keyD(vista === "dia" ? fecha : new Date()) }), style: { ...btn(T, "s"), padding: "7px 12px", color: "#7E22CE", borderColor: "#C4B5FD" } }, "+ Vacaciones") : null,
+        ro ? null : h("button", { "data-cal-nueva": "1", onClick: () => nueva(), style: { ...btn(T, "p"), padding: "7px 14px" } }, "+ Nueva cita")),
       colocar ? h("div", { "data-cal-colocar": "1", style: { display: "flex", gap: "10px", alignItems: "center", justifyContent: "space-between", background: "#EEF2FF", border: `1px solid ${T.rust}`, borderRadius: "10px", padding: "9px 12px", marginBottom: "10px", fontSize: "13.5px" } },
         h("span", null, "📅 Dando cita a ", h("b", null, colocar.cliente ? nombreCli(colocar.cliente) : "—"), colocar.txt ? ` (${colocar.txt})` : "", ": arrastra sobre el hueco del calendario o pulsa «+ Nueva cita»."),
         h("button", { onClick: () => setColocar(null), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Cancelar")) : null,
@@ -582,20 +683,28 @@
         // lateral: mini calendario y mecánicos
         h("div", { style: { display: "flex", flexDirection: "column", gap: "16px", position: "sticky", top: "60px" } },
           h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "10px" } }, h(MiniMes, { T, fecha, marcados, onElegir: (d) => { setFecha(d0(d)); setQ(""); } })),
-          h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "10px" } }, h(Lbl, { T }, "Mecánicos"),
+          h("div", { "data-cal-capas": "1", style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "10px" } }, h(Lbl, { T }, "Mostrar"),
+            CAPAS.map(([k, l, c]) => h("label", { key: k, "data-cal-capa": k, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", padding: "3px 0", cursor: "pointer" } },
+              h("input", { type: "checkbox", checked: !!capas[k], onChange: () => togCapa(k), style: { accentColor: c, width: "16px", height: "16px" } }),
+              h("span", { style: { width: "12px", height: "12px", borderRadius: "3px", background: c } }), h("span", { style: { flex: 1 } }, l))),
+            capas.salidas || capas.devol ? h("div", { style: { marginTop: "8px", paddingTop: "8px", borderTop: `1px solid ${T.border}` } },
+              h("div", { style: { fontSize: "11px", fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: ".06em", marginBottom: "4px" } }, "Sedes (alquiler)"),
+              sedes.map((sd) => h("label", { key: sd, "data-cal-sede": sd, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", padding: "2px 0", cursor: "pointer" } },
+                h("input", { type: "checkbox", checked: !sedesOff.has(sd), onChange: () => togSede(sd), style: { width: "15px", height: "15px" } }), sd))) : null),
+          capas.citas ? h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "10px" } }, h(Lbl, { T }, "Mecánicos"),
             [...MECANICOS, [null, SIN_MEC]].map(([m, c]) => { const k = m || "__sin"; const on = !ocultos.has(k);
               return h("label", { key: k, "data-cal-filtro": m || "Sin asignar", style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", padding: "3px 0", cursor: "pointer" } },
                 h("input", { type: "checkbox", checked: on, onChange: () => togMec(k), style: { accentColor: c, width: "16px", height: "16px" } }),
                 h("span", { style: { width: "12px", height: "12px", borderRadius: "3px", background: c } }), h("span", { style: { flex: 1 } }, m || "Sin asignar"),
                 vista === "dia" ? h("span", { style: { fontSize: "11.5px", color: T.inkSoft } }, cuenta(m) || "") : null); }),
-            h("label", { style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", paddingTop: "8px", marginTop: "6px", borderTop: `1px solid ${T.border}`, color: T.inkSoft } }, h("input", { type: "checkbox", "data-cal-anuladas": "1", checked: verAnuladas, onChange: (e) => setVerAnuladas(e.target.checked) }), "Ver citas anuladas")),
-          h("div", { style: { fontSize: "11.5px", color: T.inkSoft, lineHeight: 1.5 } }, "Arrastra en un hueco para crear una cita; arrastra una cita para moverla y su borde inferior para cambiar la duración. Teclas: T hoy · D día · S semana · M mes · A agenda · ← →")),
+            h("label", { style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", paddingTop: "8px", marginTop: "6px", borderTop: `1px solid ${T.border}`, color: T.inkSoft } }, h("input", { type: "checkbox", "data-cal-anuladas": "1", checked: verAnuladas, onChange: (e) => setVerAnuladas(e.target.checked) }), "Ver citas anuladas")) : null,
+          ro ? null : h("div", { style: { fontSize: "11.5px", color: T.inkSoft, lineHeight: 1.5 } }, "Arrastra en un hueco para crear una cita; arrastra una cita para moverla y su borde inferior para cambiar la duración. Teclas: T hoy · D día · S semana · M mes · A agenda · ← →")),
         // vista
         h("div", { style: { minWidth: 0 } },
           busq ? h("div", null, h("div", { style: { fontSize: "13px", color: T.inkSoft, marginBottom: "8px" } }, `${busq.length} cita${busq.length === 1 ? "" : "s"} encontrada${busq.length === 1 ? "" : "s"} para «${q}» `, h("button", { onClick: () => setQ(""), style: { ...btn(T, "s"), padding: "2px 9px", fontSize: "12px" } }, "Quitar búsqueda")),
-              h(VistaAgenda, { T, citas: busq, entregas: [], onAbrir: setAbierta, onEntrega: abrirEntrega, vacio: "Ninguna cita coincide con la búsqueda." }))
-          : vista === "mes" ? h(VistaMes, { T, fecha, citas: vis, entregas, onDia: (d) => { setFecha(d0(d)); setVista("dia"); }, onAbrir: setAbierta, onNueva: (d) => nueva(d), onMoverDia, onEntrega: abrirEntrega })
-          : vista === "agenda" ? h(VistaAgenda, { T, citas: vis.filter((c) => new Date(c.fin) >= d0(fecha)), entregas, onAbrir: setAbierta, onEntrega: abrirEntrega, vacio: "No hay citas en los próximos 60 días." })
+              h(VistaAgenda, { T, citas: busq, extras: [], onAbrir: setAbierta, vacio: "Ninguna cita coincide con la búsqueda." }))
+          : vista === "mes" ? h(VistaMes, { T, fecha, citas: vis, extras, ro, onDia: (d) => { setFecha(d0(d)); setVista("dia"); }, onAbrir: setAbierta, onNueva: (d) => nueva(d), onMoverDia })
+          : vista === "agenda" ? h(VistaAgenda, { T, citas: vis.filter((c) => new Date(c.fin) >= d0(fecha)), extras, desde: keyD(fecha), onAbrir: setAbierta, vacio: "No hay nada en los próximos 60 días con los filtros elegidos." })
           : h("div", { style: { border: `1px solid ${T.border}`, borderRadius: "12px", overflow: "hidden", background: T.surface } },
               h("div", { style: { display: "grid", gridTemplateColumns: `${GUT}px repeat(${cols.length}, 1fr)`, borderBottom: `1px solid ${T.border}`, position: "sticky", top: 0, background: T.surface, zIndex: 8 } },
                 h("div"),
@@ -604,11 +713,13 @@
                   : h("button", { key: i, onClick: () => { setFecha(d0(c.dia)); setVista("dia"); }, title: "Ver el día por mecánico", style: { padding: "6px", textAlign: "center", border: "none", borderLeft: `1px solid ${T.border}`, background: "transparent", cursor: "pointer", fontFamily: "inherit" } },
                       h("div", { style: { fontSize: "11px", fontWeight: 800, color: mismo(c.dia, new Date()) ? T.rust : T.inkSoft, textTransform: "uppercase" } }, DIAS_C[c.dia.getDay()]),
                       h("div", { style: { fontSize: "20px", fontWeight: 800, color: mismo(c.dia, new Date()) ? T.rust : T.ink } }, c.dia.getDate())))),
-              h(FilaTodoDia, { T, cols, citas: vis, entregas, colDe, colEntrega: colEnt, onAbrir: setAbierta, onEntrega: abrirEntrega }),
+              h(FilaTodoDia, { T, cols, citas: vis, extras, colDe, onAbrir: setAbierta, unaFila: vista === "dia" }),
               h("div", { "data-cal-scroll": "1", style: { maxHeight: "calc(100vh - 230px)", minHeight: "420px", overflowY: "auto" } },
-                h(Cuadricula, { T, cols, citas: vis, colDe, onAbrir: setAbierta, onMover, onEstirar, onCrear: (col, m0, m1) => nueva(col.dia, m0, m1, col.mec !== undefined ? { mecanico: col.mec } : undefined) }))))),
+                h(Cuadricula, { T, cols, citas: vis, colDe, ro, onAbrir: setAbierta, onMover, onEstirar, onCrear: (col, m0, m1) => nueva(col.dia, m0, m1, col.mec !== undefined ? { mecanico: col.mec } : undefined) }))))),
       editor ? h(Editor, { T, F, inicial: editor, onClose: () => setEditor(null), onSaved: (c) => { setEditor(null); setColocar(null); setAviso(editor.id ? "Cita guardada." : `Cita creada: ${fCorta(new Date(c.inicio))} ${c.todo_dia ? "" : hm(new Date(c.inicio))}.`); setFecha(d0(new Date(c.inicio))); cargar(); } }) : null,
-      abierta ? h(Detalle, { T, F, cita: citas.find((x) => x.id === abierta.id) || (busq || []).find((x) => x.id === abierta.id) || abierta, onClose: () => setAbierta(null), onCambiado: cargar, onCliente: (id) => setFichaId(id),
+      info ? h(Info, { T, F, ...info, onClose: () => setInfo(null) }) : null,
+      vacEd ? h(VacEditor, { T, F, inicial: vacEd, personas, onClose: () => setVacEd(null), onSaved: (m) => { setVacEd(null); setAviso(m); cargar(); } }) : null,
+      abierta ? h(Detalle, { T, F, ro, cita: citas.find((x) => x.id === abierta.id) || (busq || []).find((x) => x.id === abierta.id) || abierta, onClose: () => setAbierta(null), onCambiado: cargar, onCliente: (id) => setFichaId(id),
         onEditar: () => { const c = citas.find((x) => x.id === abierta.id) || abierta; setAbierta(null); setEditor({ ...c }); },
         onDuplicar: () => { const c = citas.find((x) => x.id === abierta.id) || abierta; setAbierta(null); const dur = new Date(c.fin) - new Date(c.inicio); const ini = addD(new Date(c.inicio), 7);
           setEditor({ ...c, id: undefined, estado: undefined, aviso_cliente_at: undefined, inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() }); } }) : null,
