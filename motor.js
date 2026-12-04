@@ -3147,13 +3147,13 @@ const inicioOT =
     fontWeight: 600,
     marginTop: "4px",
     fontFamily: F.body
-  } }, "Gesti\xF3n de flota"))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "10px" } }, onToggleTheme && /* @__PURE__ */ React.createElement("button", { onClick: onToggleTheme, title: theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro", "aria-label": "Cambiar tema", style: { cursor: "pointer", fontSize: "15px", lineHeight: 1, color: T.inkSoft, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "7px 10px" } }, theme === "dark" ? "☀️" : "\u{1F319}"), React.createElement(HqStatus, null), /* @__PURE__ */ React.createElement("div", { style: { fontSize: "11px", color: T.inkSoft, textAlign: "right", lineHeight: 1.3, marginRight: "4px" } }, /* @__PURE__ */ React.createElement("div", { style: {
+  } }, "Gesti\xF3n de flota"))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "10px" } }, onToggleTheme && /* @__PURE__ */ React.createElement("button", { onClick: onToggleTheme, title: theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro", "aria-label": "Cambiar tema", style: { cursor: "pointer", fontSize: "15px", lineHeight: 1, color: T.inkSoft, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "7px 10px" } }, theme === "dark" ? "☀️" : "\u{1F319}"), React.createElement(HqStatus, null), false && React.createElement("div", { style: { fontSize: "11px", color: T.inkSoft, textAlign: "right", lineHeight: 1.3, marginRight: "4px" } }, /* @__PURE__ */ React.createElement("div", { style: {
     fontSize: "9px",
     textTransform: "uppercase",
     letterSpacing: "0.12em",
     fontWeight: 700,
     color: T.inkFaint
-  } }, "\xDAltimo backup"), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: F.mono, fontSize: "11px", color: T.ink, fontWeight: 500 } }, lastBackupAt ? formatDateTime(lastBackupAt) : "nunca")), onToggleWatch && /* @__PURE__ */ React.createElement(
+  } }, "\xDAltimo backup"), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: F.mono, fontSize: "11px", color: T.ink, fontWeight: 500 } }, lastBackupAt ? formatDateTime(lastBackupAt) : "nunca")), false && onToggleWatch && React.createElement(
     Btn,
     {
       variant: watchStatus === "active" ? "primary" : "secondary",
@@ -3163,7 +3163,7 @@ const inicioOT =
       title: watchStatus === "active" ? "Auto-importaci\xF3n activa. Clic para detener." : "Vincular carpeta de OneDrive para importar OT autom\xE1ticamente"
     },
     watchStatus === "active" ? "Auto \u25CF" : "Auto-OT"
-  ), /* @__PURE__ */ (window.acllarEsAdmin && window.acllarEsAdmin()) && React.createElement(Btn, { variant: "secondary", onClick: onBackup, icon: Database, sm: true }, "Backup"), React.createElement(SessionGear, null)))), backupReminder && /* @__PURE__ */ React.createElement("div", { style: {
+  ), false && React.createElement(Btn, { variant: "secondary", onClick: onBackup, icon: Database, sm: true }, "Backup"), React.createElement(SessionGear, null)))), false && backupReminder && React.createElement("div", { style: {
     background: backupReminder.level === "warn" ? "#E9EEFC" : "#EEF2F8",
     borderTop: `1px solid ${backupReminder.level === "warn" ? "#CBD5E6" : "#CBD5E6"}`,
     borderBottom: `1px solid ${backupReminder.level === "warn" ? "#CBD5E6" : "#CBD5E6"}`,
