@@ -19,10 +19,55 @@
   const puedeCitas = () => { const r = rolCal(); return !r || ["admin", "taller", "comercial"].includes(r); };
   const esAdminCal = () => { const r = rolCal(); return !r || r === "admin"; };
   const CAPAS = [["salidas", "Salidas alquiler", "#15803D", "#F0FDF4"], ["devol", "Devoluciones alquiler", "#C2410C", "#FFF7ED"], ["citas", "Citas de taller", "#2563EB", "#EFF6FF"],
-    ["entregas", "Entrega de vehículos de venta", "#0E7490", "#ECFEFF"], ["vac", "Vacaciones", "#7E22CE", "#FAF5FF"]];
+    ["entregas", "Entrega de vehículos de venta", "#0E7490", "#ECFEFF"], ["vac", "Vacaciones y ausencias", "#7E22CE", "#FAF5FF"]];
   const capaC = (k) => CAPAS.find((x) => x[0] === k) || CAPAS[0];
   const SEDES_BASE = ["Valencia", "Onil", "Castellón", "Alicante"];
   const vehRes = (r) => r.codigo || r.matricula || "sin vehículo";
+  // ---------- Cupos del taller (huecos por mecánico y día) ----------
+  // Cada mecánico tiene 2 huecos al día. Cita ≤ 4 h de trabajo = 1 hueco; > 4 h = 2 (ese día solo hace esa).
+  // Solo cuentan los mecánicos de MEC_CUPO (Nicolás es ayudante y el agente externo no cuenta; sus citas no ocupan huecos).
+  // Un mecánico de vacaciones, licencia, baja o ausencia no tiene huecos. Cada 5 salidas de alquiler en Valencia restan 1 hueco del día.
+  const MEC_CUPO = ["Ali", "Carlos", "Hugo"];
+  const HUECOS_MEC = 2, HORAS_CORTA = 4, SALIDAS_POR_HUECO = 5, SEDES_TALLER = ["Valencia"];
+  const TIPOS_AUS = [["vacaciones", "Vacaciones", "🏖"], ["licencia", "Licencia", "📄"], ["baja", "Baja", "🩹"], ["ausencia", "Ausencia", "⛔"]];
+  const tipoAus = (v) => TIPOS_AUS.find((x) => x[0] === (v && v.tipo)) || TIPOS_AUS[0];
+  const sinAc = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const esDe = (persona, m) => { const p = sinAc(persona), q = sinAc(m); return p === q || p.split(/\s+/)[0] === q; };
+  const ausenciaDe = (vacs, m, k) => (vacs || []).find((v) => !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m)) || null;
+  const cuentaCupo = (c) => ["taller", "garantia"].includes(c.tipo) && (c.estado || "programada") === "programada";
+  const huecosDe = (c) => (!cuentaCupo(c) || (c.mecanico && !MEC_CUPO.includes(c.mecanico)) ? 0 : Number(c.horas_estimadas) > HORAS_CORTA ? 2 : 1);
+  function cupoDia(k, citas, vacs, reservas, excluirId) {
+    const disp = MEC_CUPO.filter((m) => !ausenciaDe(vacs, m, k));
+    const salidas = (reservas || []).filter((r) => r.activo !== false && r.salida_at && keyD(new Date(r.salida_at)) === k && SEDES_TALLER.includes(r.sede_salida)).length;
+    const alq = Math.floor(salidas / SALIDAS_POR_HUECO);
+    const cap = Math.max(0, disp.length * HUECOS_MEC - alq);
+    const porMec = Object.fromEntries(MEC_CUPO.map((m) => [m, { disponible: disp.includes(m), usado: 0, aus: ausenciaDe(vacs, m, k) }]));
+    let usado = 0;
+    (citas || []).filter((c) => c.id !== excluirId && keyD(new Date(c.inicio)) === k).forEach((c) => { const n = huecosDe(c); if (!n) return; usado += n; if (porMec[c.mecanico]) porMec[c.mecanico].usado += n; });
+    return { k, cap, usado, libres: cap - usado, disp, salidas, alq, porMec };
+  }
+  // ¿Cabe la cita? → { ok, txt, mecLibres }
+  function comprobarCupo(info, c) {
+    const n = huecosDe(c); if (!n || !info) return { ok: true, n };
+    const libresPara = info.disp.filter((m) => info.porMec[m].usado + n <= HUECOS_MEC);
+    if (c.mecanico && MEC_CUPO.includes(c.mecanico)) { const pm = info.porMec[c.mecanico];
+      if (!pm.disponible) return { ok: false, n, txt: `${c.mecanico} no está ese día (${tipoAus(pm.aus)[1].toLowerCase()}).`, mecLibres: info.usado + n <= info.cap ? libresPara : [] };
+      if (pm.usado + n > HUECOS_MEC) return { ok: false, n, txt: `${c.mecanico} no tiene hueco: ${pm.usado >= HUECOS_MEC ? "ya tiene el día completo (dos citas o una de más de 4 h)" : "ya tiene una cita ese día"}${n === 2 ? " y esta es de más de 4 h" : ""}.`, mecLibres: info.usado + n <= info.cap ? libresPara.filter((m) => m !== c.mecanico) : [] }; }
+    if (info.usado + n > info.cap) return { ok: false, n, dia: true, txt: `Día completo: ${info.usado} de ${info.cap} huecos ocupados${info.alq ? ` (las ${info.salidas} salidas de alquiler restan ${info.alq})` : ""}${MEC_CUPO.length - info.disp.length ? ` · faltan ${MEC_CUPO.filter((m) => !info.disp.includes(m)).join(", ")}` : ""}.`, mecLibres: [] };
+    if (!c.mecanico && !libresPara.length) return { ok: false, n, dia: true, txt: "Ningún mecánico tiene hueco para una cita así ese día.", mecLibres: [] };
+    return { ok: true, n, mecLibres: libresPara };
+  }
+  // Carga lo necesario para calcular los cupos entre dos días (ambos incluidos)
+  async function cupoRango(desdeK, hastaK) {
+    const a = deKey(desdeK), b = addD(deKey(hastaK), 1);
+    const [c, v, r] = await Promise.all([
+      sb().from("citas").select("id,inicio,fin,tipo,mecanico,estado,horas_estimadas").gte("inicio", a.toISOString()).lt("inicio", b.toISOString()).limit(2000),
+      sb().from("vacaciones").select("*").eq("anulada", false).lte("desde", hastaK).gte("hasta", desdeK).limit(500),
+      sb().from("hq_reservas").select("id,salida_at,sede_salida,activo").eq("activo", true).gte("salida_at", a.toISOString()).lt("salida_at", b.toISOString()).limit(3000)]);
+    const C = (c && c.data) || [], V = (v && v.data) || [], R = (r && r.data) || [];
+    return { de: (k, excl) => cupoDia(k, C, V, R, excl) };
+  }
+  const resumenCupo = (i) => `${i.libres > 0 ? i.libres : 0} de ${i.cap} huecos libres${i.alq ? ` · ${i.salidas} salidas de alquiler (−${i.alq})` : ""}${MEC_CUPO.length - i.disp.length ? ` · faltan ${MEC_CUPO.filter((m) => !i.disp.includes(m)).map((m) => `${m} (${tipoAus(i.porMec[m].aus)[1].toLowerCase()})`).join(", ")}` : ""}`;
   const colorMec = (m) => (MECANICOS.find((x) => x[0] === m) || [null, SIN_MEC])[1];
   const TIPOS = [["taller", "Cita de taller", "🔧"], ["garantia", "Garantía", "🛡"], ["recogida", "Recogida / entrega", "🚐"], ["entrega_vn", "Entrega vehículo nuevo", "🔑"], ["llamada", "Llamada", "📞"], ["bloqueo", "Bloqueo / cerrado", "⛔"], ["otro", "Otro", "•"]];
   const tipoL = (k) => (TIPOS.find((t) => t[0] === k) || [k, k || "—", "•"]);
@@ -192,7 +237,7 @@
   // =====================================================================
   //  Vista Mes
   // =====================================================================
-  function VistaMes({ T, fecha, citas, extras, onDia, onAbrir, onNueva, onMoverDia, ro }) {
+  function VistaMes({ T, fecha, citas, extras, onDia, onAbrir, onNueva, onMoverDia, ro, cupoChip }) {
     const ini = lunes(new Date(fecha.getFullYear(), fecha.getMonth(), 1));
     const dias = Array.from({ length: 42 }, (_, i) => addD(ini, i));
     const hoy = new Date();
@@ -205,7 +250,9 @@
           return h("div", { key: k, "data-cal-dia": k, onDoubleClick: (e) => { if (e.target === e.currentTarget && !ro) onNueva(d); },
             onDragOver: (e) => { e.preventDefault(); setSobre(k); }, onDragLeave: () => setSobre((s) => (s === k ? null : s)), onDrop: (e) => { e.preventDefault(); setSobre(null); const id = e.dataTransfer.getData("text/plain"); if (id) onMoverDia(id, d); },
             style: { borderRight: `1px solid ${T.border}`, borderBottom: `1px solid ${T.border}`, padding: "4px", display: "flex", flexDirection: "column", gap: "2px", minWidth: 0, background: sobre === k ? "#EEF2FF" : !laborable(d) ? "#F5F7FB" : T.surface, opacity: otros ? 0.55 : 1 } },
-            h("button", { onClick: () => onDia(d), style: { alignSelf: "flex-start", border: "none", cursor: "pointer", fontSize: "12px", fontWeight: 800, borderRadius: "50%", width: "24px", height: "24px", background: mismo(d, hoy) ? T.rust : "transparent", color: mismo(d, hoy) ? "#fff" : T.ink } }, d.getDate()),
+            h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px" } },
+              h("button", { onClick: () => onDia(d), style: { border: "none", cursor: "pointer", fontSize: "12px", fontWeight: 800, borderRadius: "50%", width: "24px", height: "24px", background: mismo(d, hoy) ? T.rust : "transparent", color: mismo(d, hoy) ? "#fff" : T.ink } }, d.getDate()),
+              cupoChip && !otros && d.getDay() > 0 && d.getDay() < 6 ? cupoChip(d) : null),
             todos.slice(0, MAX).map((x) => x._ex
               ? h(Extra, { key: x._ex.k, x: x._ex, corto: true })
               : h("div", { key: x.id, "data-cal-cita": x.id, draggable: !ro, onDragStart: (e) => e.dataTransfer.setData("text/plain", x.id), onClick: () => onAbrir(x), title: resumenCita(x),
@@ -266,7 +313,8 @@
     const I = inp(T);
     const ini = new Date(inicial.inicio), fin = new Date(inicial.fin);
     const [d, setD] = useState({ tipo: inicial.tipo || "taller", fecha: keyD(ini), desde: `${pad(ini.getHours())}:${pad(ini.getMinutes())}`, hasta: `${pad(fin.getHours())}:${pad(fin.getMinutes())}`,
-      todo_dia: !!inicial.todo_dia, mecanico: inicial.mecanico || "", titulo: inicial.titulo || "", notas: inicial.notas || "" });
+      todo_dia: !!inicial.todo_dia, mecanico: inicial.mecanico || "", titulo: inicial.titulo || "", notas: inicial.notas || "", horas: inicial.horas_estimadas != null ? String(inicial.horas_estimadas) : "" });
+    const [cupo, setCupo] = useState(null); const [sugDias, setSugDias] = useState([]); const [forzar, setForzar] = useState(null); // forzar = { motivo }
     const [cli, setCli] = useState(inicial.cliente || null);           // cliente del CRM
     const [selBC, setSelBC] = useState(null);                           // cliente elegido de BC (se crea en el CRM al guardar)
     const [nuevo, setNuevo] = useState(null);                           // { nombre, apellidos, telefono }
@@ -304,11 +352,31 @@
       sb().from("citas").select("id,inicio,fin,todo_dia,titulo,cliente_id,estado,mecanico").eq("mecanico", d.mecanico).eq("estado", "programada").lt("inicio", b.toISOString()).gte("fin", a.toISOString()).limit(10)
         .then(({ data }) => { if (vivo) setSolapes((data || []).filter((x) => x.id !== inicial.id && new Date(x.fin) > a && new Date(x.inicio) < b)); });
       return () => { vivo = false; }; }, [d.mecanico, d.fecha, d.desde, d.hasta, d.todo_dia]);
+    // Cupos del día elegido
+    const cuenta = ["taller", "garantia"].includes(d.tipo);
+    const citaPrueba = { tipo: d.tipo, mecanico: d.mecanico || null, estado: "programada", horas_estimadas: d.horas === "" ? null : Number(String(d.horas).replace(",", ".")) };
+    useEffect(() => { let vivo = true; if (!cuenta || !d.fecha) { setCupo(null); setSugDias([]); return; }
+      const hasta = keyD(addD(deKey(d.fecha), 28));
+      cupoRango(d.fecha, hasta).then((R) => { if (!vivo) return; const info = R.de(d.fecha, inicial.id); setCupo(info);
+        const res = comprobarCupo(info, citaPrueba); const xs = [];
+        if (!res.ok) for (let i = 1; i <= 28 && xs.length < 5; i++) { const dd = addD(deKey(d.fecha), i); if (dd.getDay() === 0 || dd.getDay() === 6) continue; const k = keyD(dd); const r2 = comprobarCupo(R.de(k, inicial.id), citaPrueba); if (r2.ok || (r2.mecLibres || []).length) xs.push([k, R.de(k, inicial.id)]); }
+        setSugDias(xs); });
+      return () => { vivo = false; }; }, [d.fecha, d.mecanico, d.tipo, d.horas, cuenta]);
+    const chequeo = cuenta && cupo ? comprobarCupo(cupo, citaPrueba) : { ok: true };
+    // Horas de una garantía: suma de las horas de sus problemas
+    useEffect(() => { let vivo = true; if (!garSel || d.horas !== "") return;
+      sb().from("garantia_lineas").select("horas,anulada,tipo").eq("garantia_id", garSel.id).then(({ data }) => { if (!vivo) return; const t = (data || []).filter((x) => !x.anulada && x.horas != null).reduce((s2, x) => s2 + Number(x.horas || 0), 0); if (t > 0) setD((x) => (x.horas === "" ? { ...x, horas: String(Math.round(t * 100) / 100) } : x)); });
+      return () => { vivo = false; }; }, [garSel && garSel.id]);
     const durar = (min) => { const [h1, m1] = d.desde.split(":").map(Number); const t2 = Math.min(23 * 60 + 45, h1 * 60 + m1 + min); setD((x) => ({ ...x, todo_dia: false, hasta: `${pad(Math.floor(t2 / 60))}:${pad(t2 % 60)}` })); };
     const franja = (a, b) => setD((x) => ({ ...x, todo_dia: false, desde: `${pad(Math.floor(a / 60))}:${pad(a % 60)}`, hasta: `${pad(Math.floor(b / 60))}:${pad(b % 60)}` }));
     const guardar = async () => {
       setErr(""); const [a, b] = rango();
       if (!(b > a)) { setErr("La hora de fin tiene que ser posterior a la de inicio."); return; }
+      let motivoForzada = null;
+      if (cuenta) { const info = (await cupoRango(d.fecha, d.fecha)).de(d.fecha, inicial.id); const r0 = comprobarCupo(info, citaPrueba); setCupo(info);
+        if (!r0.ok) { if (!esAdminCal()) { setErr(r0.txt + " Elige otro mecánico u otro día."); return; }
+          if (!forzar || !forzar.motivo.trim()) { setForzar({ motivo: forzar ? forzar.motivo : "" }); setErr(r0.txt + " Para guardarla igualmente, escribe el motivo y pulsa «Forzar igualmente»."); return; }
+          motivoForzada = forzar.motivo.trim(); } }
       if (d.tipo !== "bloqueo" && !cli && !selBC && !(nuevo && nuevo.nombre.trim()) && !d.titulo.trim()) { setErr("Elige el cliente o escribe un título para la cita."); return; }
       setGuardando(true);
       try {
@@ -320,6 +388,7 @@
         if (veh === "__otro" || (!veh && vehOtro.modelo.trim())) { if (vehOtro.modelo.trim() || vehOtro.matricula.trim()) vehiculo = { modelo: vehOtro.modelo.trim(), matricula: normMat(vehOtro.matricula) }; }
         else if (veh) vehiculo = JSON.parse(veh);
         const row = { inicio: a.toISOString(), fin: b.toISOString(), todo_dia: d.todo_dia, tipo: d.tipo, mecanico: d.mecanico || null, titulo: d.titulo.trim() || null, notas: d.notas.trim() || null,
+          horas_estimadas: cuenta ? citaPrueba.horas_estimadas : null, forzada_motivo: motivoForzada || (inicial.id && chequeo.ok ? null : inicial.forzada_motivo || null),
           cliente_id: d.tipo === "bloqueo" ? null : clienteId, caso_id: garSel ? garSel.caso_id || null : casoSel ? casoSel.id : null, garantia_id: garSel ? garSel.id : null, vehiculo: d.tipo === "bloqueo" ? null : vehiculo };
         const r = inicial.id ? await sb().from("citas").update(row).eq("id", inicial.id).select("*").single() : await sb().from("citas").insert(row).select("*").single();
         if (r.error) throw r.error;
@@ -353,6 +422,24 @@
               return h("button", { key: l, type: "button", "data-cal-mec": l, onClick: () => setD((x) => ({ ...x, mecanico: k })), style: { display: "inline-flex", alignItems: "center", gap: "6px", padding: "5px 11px", borderRadius: "999px", cursor: "pointer", fontSize: "13px", fontWeight: 700, border: `2px solid ${c}`, background: on ? c : T.surface, color: on ? "#fff" : T.ink } },
                 h("span", { style: { width: "9px", height: "9px", borderRadius: "50%", background: on ? "#fff" : c } }), l); })),
           solapes.length ? h("div", { "data-cal-solape": "1", style: { fontSize: "12.5px", color: T.warn, marginTop: "6px" } }, `${d.mecanico} ya tiene ${solapes.length === 1 ? "una cita" : solapes.length + " citas"} a esa hora: ${solapes.map((x) => horaCita(x)).join(", ")}. Puedes guardarla igualmente.`) : null),
+        // horas estimadas y cupo del día
+        cuenta ? h("div", { "data-cal-cupo": cupo ? String(cupo.libres) : "", style: { display: "flex", flexDirection: "column", gap: "8px", background: T.bg, borderRadius: "12px", padding: "10px 12px" } },
+          h("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
+            h("label", { style: { fontSize: "13px", fontWeight: 700 } }, "Horas de trabajo estimadas"),
+            h("input", { type: "number", min: 0, step: 0.5, "aria-label": "Horas de trabajo estimadas", value: d.horas, onChange: setK("horas"), placeholder: "p. ej. 3", style: { ...I, width: "90px" } }),
+            h("span", { style: { fontSize: "12px", color: T.inkSoft } }, citaPrueba.horas_estimadas > HORAS_CORTA ? "Más de 4 h: el mecánico ese día solo hace esta cita." : "Hasta 4 h: el mecánico puede hacer otra ese día.")),
+          cupo ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, h("b", { style: { color: cupo.libres > 0 ? T.ok : T.danger } }, `${DIAS_C[deKey(d.fecha).getDay()]} ${deKey(d.fecha).getDate()}/${deKey(d.fecha).getMonth() + 1}: `), resumenCupo(cupo),
+            " · ", MEC_CUPO.map((m) => { const pm = cupo.porMec[m]; return `${m} ${pm.disponible ? `${Math.max(0, HUECOS_MEC - pm.usado)}/${HUECOS_MEC}` : "✕"}`; }).join(" · ")) : null,
+          !chequeo.ok ? h("div", { "data-cal-cupo-aviso": chequeo.dia ? "dia" : "mec", style: { border: `1px solid ${T.danger}`, background: "#FEF2F2", color: "#991B1B", borderRadius: "10px", padding: "8px 10px", fontSize: "13px", display: "flex", flexDirection: "column", gap: "6px" } },
+            h("b", null, "⛔ " + chequeo.txt),
+            (chequeo.mecLibres || []).length ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } }, h("span", null, "Con hueco ese día:"),
+              chequeo.mecLibres.map((m) => h("button", { key: m, type: "button", "data-cal-cupo-mec": m, onClick: () => setD((x) => ({ ...x, mecanico: m })), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Pasar a " + m))) : null,
+            sugDias.length ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } }, h("span", null, "Próximos días con hueco:"),
+              sugDias.map(([k, i]) => h("button", { key: k, type: "button", "data-cal-cupo-dia": k, onClick: () => setD((x) => ({ ...x, fecha: k })), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, `${DIAS_C[deKey(k).getDay()]} ${deKey(k).getDate()}/${deKey(k).getMonth() + 1} (${Math.max(0, i.libres)} libres)`))) : null,
+            esAdminCal() ? (forzar ? h("div", { style: { display: "flex", gap: "6px", alignItems: "center" } },
+                h("input", { "aria-label": "Motivo para forzar", "data-cal-forzar-motivo": "1", value: forzar.motivo, onChange: (e) => setForzar({ motivo: e.target.value }), placeholder: "Motivo (queda anotado en la cita)", style: { ...I, flex: 1 } }),
+                h("button", { type: "button", "data-cal-forzar": "1", disabled: guardando || !forzar.motivo.trim(), onClick: guardar, style: { ...btn(T, "s"), color: T.danger, borderColor: T.danger, whiteSpace: "nowrap" } }, "Forzar igualmente"))
+              : h("button", { type: "button", "data-cal-forzar-abrir": "1", onClick: () => setForzar({ motivo: "" }), style: { ...btn(T, "s"), alignSelf: "flex-start", padding: "3px 10px", fontSize: "12px", color: T.danger } }, "Forzar igualmente…")) : null) : null) : null,
         // cliente
         d.tipo === "bloqueo" ? null : h("div", null, h(Lbl, { T }, "Cliente"),
           nombreSel ? h("div", { "data-cal-cliente": "1", style: { display: "flex", justifyContent: "space-between", alignItems: "center", background: T.bg, borderRadius: "10px", padding: "10px 12px" } },
@@ -454,6 +541,8 @@
           h("div", { "data-cal-det-mec": "1", style: { padding: "4px 0 8px" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "6px" } }, "Mecánico (pulsa para asignar)"),
             U.ElegirMecanico && !ro ? h(U.ElegirMecanico, { T, value: c.mecanico, disabled: trab, compacto: true, onChange: (m) => { if ((m || null) !== (c.mecanico || null)) upd({ mecanico: m }, m ? `Asignada a ${m}.` : "Sin mecánico."); } })
               : h("span", { style: { fontWeight: 700 } }, c.mecanico || "Sin asignar")),
+          cuentaCupo(c) ? linea("Trabajo estimado", c.horas_estimadas != null ? `${String(c.horas_estimadas).replace(".", ",")} h · ${huecosDe(c) === 2 ? "más de 4 h: ese día el mecánico solo hace esta" : huecosDe(c) === 1 ? "1 hueco del día" : "no ocupa hueco"}` : "Sin estimar (cuenta como 1 hueco)") : null,
+          c.forzada_motivo ? linea("Forzada", h("span", { "data-cal-forzada": "1", style: { color: T.danger } }, "⚠ Día o mecánico completo · " + c.forzada_motivo)) : null,
           c.cliente && ro ? linea("Cliente", nombreCli(c.cliente)) : null,
           c.cliente && !ro ? linea("Cliente", h("span", null, link(nombreCli(c.cliente), () => onCliente(c.cliente.id), "cliente"), telsDe(c.cliente).length ? h("span", { style: { color: T.inkSoft } }, " · " + telsDe(c.cliente).join(" · ")) : null)) : null,
           linea("Vehículo", vehCita(c) + (c.vehiculo && asVeh(c.vehiculo).bastidor ? " · bastidor " + asVeh(c.vehiculo).bastidor : "")),
@@ -491,19 +580,21 @@
   }
   function VacEditor({ T, F, inicial, personas, onClose, onSaved }) {
     const I = inp(T);
-    const [d, setD] = useState({ persona: inicial.persona || "", desde: inicial.desde || keyD(new Date()), hasta: inicial.hasta || inicial.desde || keyD(new Date()), nota: inicial.nota || "" });
+    const [d, setD] = useState({ tipo: inicial.tipo || "vacaciones", persona: inicial.persona || "", desde: inicial.desde || keyD(new Date()), hasta: inicial.hasta || inicial.desde || keyD(new Date()), nota: inicial.nota || "" });
     const [err, setErr] = useState(""); const [g, setG] = useState(false);
     const setK = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value, ...(k === "desde" && x.hasta < e.target.value ? { hasta: e.target.value } : {}) }));
     const guardar = async (extra) => {
       setErr(""); if (!d.persona.trim()) { setErr("Escribe quién está de vacaciones."); return; } if (d.hasta < d.desde) { setErr("La fecha final no puede ser anterior a la inicial."); return; }
-      setG(true); const row = { persona: d.persona.trim(), desde: d.desde, hasta: d.hasta, nota: d.nota.trim() || null, anulada: false, ...(extra || {}) };
+      setG(true); const row = { tipo: d.tipo, persona: d.persona.trim(), desde: d.desde, hasta: d.hasta, nota: d.nota.trim() || null, anulada: false, ...(extra || {}) };
       const r = inicial.id ? await sb().from("vacaciones").update(row).eq("id", inicial.id) : await sb().from("vacaciones").insert(row);
-      setG(false); if (r.error) { setErr("No se pudo guardar: " + r.error.message); return; } onSaved(extra && extra.anulada ? "Vacaciones anuladas." : inicial.id ? "Vacaciones guardadas." : `Vacaciones de ${row.persona} apuntadas.`);
+      setG(false); if (r.error) { setErr("No se pudo guardar: " + r.error.message); return; } onSaved(extra && extra.anulada ? `${tipoAus(row)[1]} anulada${row.tipo === "vacaciones" ? "s" : ""}.` : inicial.id ? "Guardado." : `${tipoAus(row)[1]} de ${row.persona} apuntada${row.tipo === "vacaciones" ? "s" : ""}.`);
     };
     return h("div", { role: "dialog", "aria-label": "Vacaciones", style: { position: "fixed", inset: 0, zIndex: 1260, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "60px 12px" } },
       h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
       h("div", { style: { position: "relative", width: "min(480px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, borderTop: "5px solid #7E22CE", padding: "22px", display: "flex", flexDirection: "column", gap: "12px", fontFamily: F.body, color: T.ink } },
-        h("div", { style: { fontFamily: F.display, fontSize: "22px", fontWeight: 800 } }, inicial.id ? "Vacaciones" : "Apuntar vacaciones"),
+        h("div", { style: { fontFamily: F.display, fontSize: "22px", fontWeight: 800 } }, inicial.id ? "Vacaciones y ausencias" : "Apuntar vacaciones o ausencia"),
+        h(Seg, { T, opts: TIPOS_AUS.map((x) => [x[0], `${x[2]} ${x[1]}`]), value: d.tipo, onChange: (v) => setD((x) => ({ ...x, tipo: v && v.target ? v.target.value : v })) }),
+        MEC_CUPO.some((m) => esDe(d.persona, m)) ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Es mecánico: esos días no tendrá huecos para citas de taller.") : null,
         h(Field, { T, label: "Persona" }, h("input", { "aria-label": "Persona", list: "cal-personas", value: d.persona, onChange: setK("persona"), placeholder: "Nombre", style: I }),
           h("datalist", { id: "cal-personas" }, personas.map((x) => h("option", { key: x, value: x })))),
         h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
@@ -619,10 +710,11 @@
         ["Estado en HQ", { open: "Confirmada", rental: "En alquiler", completed: "Terminada" }[r.estado] || r.estado]],
       pie: "Dato de HQ (solo lectura, se actualiza cada 10 minutos). Para cambiar la reserva, hazlo en HQ." });
     const abrirEnt = (m) => ro ? setInfo({ titulo: `🔑 Entrega ${m.numero}`, color: capaC("entregas")[2], lineas: [["Cliente", m.cliente ? nombreCli(m.cliente) : null], ["Vehículo", vehTxt(m.vehiculo)], ["Entrega comprometida", fDM(m.fecha_entrega)]], pie: "Expediente de vehículo nuevo (lo llevan el taller y los comerciales)." }) : abrirEntrega(m);
-    const abrirVac = (v) => admin ? setVacEd(v) : setInfo({ titulo: `🏖 Vacaciones · ${v.persona}`, color: capaC("vac")[2], lineas: [["Persona", v.persona], ["Desde", fDM(v.desde)], ["Hasta (incluido)", fDM(v.hasta)], ["Nota", v.nota]] });
+    const abrirVac = (v) => admin ? setVacEd(v) : setInfo({ titulo: `${tipoAus(v)[2]} ${tipoAus(v)[1]} · ${v.persona}`, color: capaC("vac")[2], lineas: [["Persona", v.persona], ["Desde", fDM(v.desde)], ["Hasta (incluido)", fDM(v.hasta)], ["Nota", v.nota]] });
     const extras = useMemo(() => { const xs = []; const sedeOk = (x) => !sedesOff.has(x || "—");
       if (capas.vac) vacs.forEach((v) => { for (let d = deKey(v.desde), n = 0; keyD(d) <= v.hasta && n < 400; d = addD(d, 1), n++) { const [, , col, bg] = capaC("vac");
-        xs.push({ k: "v" + v.id + keyD(d), dia: keyD(d), orden: -3, txt: `🏖 ${v.persona}`, largo: `🏖 Vacaciones · ${v.persona}${v.nota ? " · " + v.nota : ""}`, title: `Vacaciones de ${v.persona}: del ${fDM(v.desde)} al ${fDM(v.hasta)}${v.nota ? " · " + v.nota : ""}`, color: col, bg, solido: true, attr: { "data-cal-vac": v.id }, onClick: () => abrirVac(v) }); } });
+        const [, tl, ti] = tipoAus(v);
+        xs.push({ k: "v" + v.id + keyD(d), dia: keyD(d), orden: -3, txt: `${ti} ${v.persona}`, largo: `${ti} ${tl} · ${v.persona}${v.nota ? " · " + v.nota : ""}`, title: `${tl} de ${v.persona}: del ${fDM(v.desde)} al ${fDM(v.hasta)}${v.nota ? " · " + v.nota : ""}`, color: col, bg, solido: true, attr: { "data-cal-vac": v.id }, onClick: () => abrirVac(v) }); } });
       if (capas.entregas) entregas.forEach((m) => { const [, , col, bg] = capaC("entregas");
         xs.push({ k: "e" + m.id, dia: m.fecha_entrega, orden: -2, txt: `🔑 Entrega ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""}`, corto: `🔑 ${m.numero}`, largo: `🔑 Entrega comprometida ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""} · ${vehTxt(m.vehiculo)}`, title: `Entrega comprometida · ${m.numero} · ${vehTxt(m.vehiculo)}`, color: col, bg, attr: { "data-cal-entrega": m.id }, onClick: () => abrirEnt(m) }); });
       reservas.forEach((r) => {
@@ -632,6 +724,9 @@
             largo: `${ic} ${hm(d)} · ${que === "salida" ? "Salida" : "Devolución"} ${vehRes(r)} · ${sede || ""} · ${r.cliente || ""} · ${r.numero}`, title: `${que === "salida" ? "Salida" : "Devolución"} · ${r.numero} · ${r.cliente || ""} · ${r.vehiculo || "sin vehículo"} · ${sede || ""}`,
             color: col, bg, attr: { [que === "salida" ? "data-cal-salida" : "data-cal-devol"]: r.id }, onClick: () => abrirReserva(r, que === "salida" ? "salida" : "devol") }); }); });
       return xs.sort((a, b) => a.orden - b.orden); }, [reservas, vacs, entregas, capas, sedesOff, ro, admin]);
+    const cupoDe = (d) => cupoDia(keyD(d), citas, vacs, reservas);
+    const CupoChip = ({ d, corto }) => { if (!laborable(d) && ![1, 2, 3, 4, 5].includes(d.getDay())) return null; const i = cupoDe(d); const col = i.libres <= 0 ? T.danger : i.libres <= 2 ? T.warn : T.ok;
+      return h("div", { "data-cal-cupo-dia": keyD(d), title: resumenCupo(i), style: { fontSize: "10.5px", fontWeight: 800, color: col, marginTop: "2px", whiteSpace: "nowrap" } }, i.libres <= 0 ? "COMPLETO" : corto ? `${i.libres} libres` : `${i.libres} de ${i.cap} libres`); };
     const personas = useMemo(() => [...new Set([...MECANICOS.map((m) => m[0]).filter((x) => x !== "Agente externo"), ...vacs.map((v) => v.persona)])], [vacs]);
     const togMec = (k) => setOcultos((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
     // Acciones
@@ -642,11 +737,17 @@
       const r = await sb().from("citas").update(patch).eq("id", c.id);
       if (r.error) { setCitas(antes); setAviso("No se pudo mover: " + r.error.message); } else { setAviso(txt); cargar(); }
     };
-    const onMover = (c, col, m) => { const dur = new Date(c.fin) - new Date(c.inicio); const ini = conMin(col.dia, Math.max(0, m)); const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() };
-      if (col.mec !== undefined) patch.mecanico = col.mec; guardarRapido(c, patch, `Cita movida a ${fCorta(ini)} ${hm(ini)}${col.mec !== undefined ? " · " + (col.mec || "sin mecánico") : ""}.`); };
+    // Antes de mover a otro día o mecánico: ¿cabe? (el administrador puede forzar con motivo)
+    const cabe = async (c, patch) => { const n = { ...c, ...patch }; const k = keyD(new Date(n.inicio));
+      if (!cuentaCupo(n) || (k === keyD(new Date(c.inicio)) && (n.mecanico || null) === (c.mecanico || null))) return true;
+      const r = comprobarCupo((await cupoRango(k, k)).de(k, c.id), n); if (r.ok) return true;
+      if (!admin) { window.alert(r.txt + (r.mecLibres && r.mecLibres.length ? ` Con hueco: ${r.mecLibres.join(", ")}.` : "") + " No se ha movido."); return false; }
+      const mot = window.prompt(r.txt + "\n\nPara moverla igualmente, escribe el motivo (queda anotado en la cita):", ""); if (!mot || !mot.trim()) return false; patch.forzada_motivo = mot.trim(); return true; };
+    const onMover = async (c, col, m) => { const dur = new Date(c.fin) - new Date(c.inicio); const ini = conMin(col.dia, Math.max(0, m)); const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() };
+      if (col.mec !== undefined) patch.mecanico = col.mec; if (!(await cabe(c, patch))) { cargar(); return; } guardarRapido(c, patch, `Cita movida a ${fCorta(ini)} ${hm(ini)}${col.mec !== undefined ? " · " + (col.mec || "sin mecánico") : ""}.`); };
     const onEstirar = (c, m1) => { const ini = new Date(c.inicio); const fin = conMin(ini, m1); guardarRapido(c, { fin: fin.toISOString() }, `Cita hasta las ${hm(fin)}.`); };
-    const onMoverDia = (id, dia) => { const c = citas.find((x) => x.id === id); if (!c) return; const i = new Date(c.inicio); if (mismo(i, dia)) return; const dur = new Date(c.fin) - i; const ini = conMin(dia, minDe(i));
-      guardarRapido(c, { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() }, `Cita movida al ${fCorta(ini)}.`); };
+    const onMoverDia = async (id, dia) => { const c = citas.find((x) => x.id === id); if (!c) return; const i = new Date(c.inicio); if (mismo(i, dia)) return; const dur = new Date(c.fin) - i; const ini = conMin(dia, minDe(i));
+      const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() }; if (!(await cabe(c, patch))) return; guardarRapido(c, patch, `Cita movida al ${fCorta(ini)}.`); };
     const abrirEntrega = (m) => irA("montajes", { acllar_montaje_abrir: m.id });
     // Columnas
     const mecsVis = [...MECANICOS.map((m) => m[0]), null].filter((m) => !ocultos.has(m || "__sin"));
@@ -672,7 +773,7 @@
         h("input", { type: "search", "data-cal-buscar": "1", "aria-label": "Buscar citas", value: q, onChange: (e) => setQ(e.target.value), placeholder: "Buscar cliente, matrícula, nº…", style: { ...inp(T), width: "220px", padding: "7px 10px" } }),
         h("div", { style: { display: "flex", gap: "2px", background: T.bg, borderRadius: "10px", padding: "3px" } },
           [["dia", "Día"], ["semana", "Semana"], ["mes", "Mes"], ["agenda", "Agenda"]].map(([k, l]) => h("button", { key: k, "data-cal-vista": k, onClick: () => setVista(k), style: { border: "none", borderRadius: "8px", padding: "6px 12px", cursor: "pointer", fontSize: "13px", fontWeight: 800, background: vista === k ? T.surface : "transparent", color: vista === k ? T.ink : T.inkSoft, boxShadow: vista === k ? "0 1px 3px rgba(15,27,46,.15)" : "none" } }, l))),
-        admin ? h("button", { "data-cal-vac-nueva": "1", onClick: () => setVacEd({ desde: keyD(vista === "dia" ? fecha : new Date()) }), style: { ...btn(T, "s"), padding: "7px 12px", color: "#7E22CE", borderColor: "#C4B5FD" } }, "+ Vacaciones") : null,
+        admin ? h("button", { "data-cal-vac-nueva": "1", onClick: () => setVacEd({ desde: keyD(vista === "dia" ? fecha : new Date()) }), style: { ...btn(T, "s"), padding: "7px 12px", color: "#7E22CE", borderColor: "#C4B5FD" } }, "+ Vacaciones / ausencia") : null,
         ro ? null : h("button", { "data-cal-nueva": "1", onClick: () => nueva(), style: { ...btn(T, "p"), padding: "7px 14px" } }, "+ Nueva cita")),
       colocar ? h("div", { "data-cal-colocar": "1", style: { display: "flex", gap: "10px", alignItems: "center", justifyContent: "space-between", background: "#EEF2FF", border: `1px solid ${T.rust}`, borderRadius: "10px", padding: "9px 12px", marginBottom: "10px", fontSize: "13.5px" } },
         h("span", null, "📅 Dando cita a ", h("b", null, colocar.cliente ? nombreCli(colocar.cliente) : "—"), colocar.txt ? ` (${colocar.txt})` : "", ": arrastra sobre el hueco del calendario o pulsa «+ Nueva cita»."),
@@ -703,7 +804,7 @@
         h("div", { style: { minWidth: 0 } },
           busq ? h("div", null, h("div", { style: { fontSize: "13px", color: T.inkSoft, marginBottom: "8px" } }, `${busq.length} cita${busq.length === 1 ? "" : "s"} encontrada${busq.length === 1 ? "" : "s"} para «${q}» `, h("button", { onClick: () => setQ(""), style: { ...btn(T, "s"), padding: "2px 9px", fontSize: "12px" } }, "Quitar búsqueda")),
               h(VistaAgenda, { T, citas: busq, extras: [], onAbrir: setAbierta, vacio: "Ninguna cita coincide con la búsqueda." }))
-          : vista === "mes" ? h(VistaMes, { T, fecha, citas: vis, extras, ro, onDia: (d) => { setFecha(d0(d)); setVista("dia"); }, onAbrir: setAbierta, onNueva: (d) => nueva(d), onMoverDia })
+          : vista === "mes" ? h(VistaMes, { T, fecha, citas: vis, extras, ro, cupoChip: capas.citas ? (d) => h(CupoChip, { d, corto: true }) : null, onDia: (d) => { setFecha(d0(d)); setVista("dia"); }, onAbrir: setAbierta, onNueva: (d) => nueva(d), onMoverDia })
           : vista === "agenda" ? h(VistaAgenda, { T, citas: vis.filter((c) => new Date(c.fin) >= d0(fecha)), extras, desde: keyD(fecha), onAbrir: setAbierta, vacio: "No hay nada en los próximos 60 días con los filtros elegidos." })
           : h("div", { style: { border: `1px solid ${T.border}`, borderRadius: "12px", overflow: "hidden", background: T.surface } },
               h("div", { style: { display: "grid", gridTemplateColumns: `${GUT}px repeat(${cols.length}, 1fr)`, borderBottom: `1px solid ${T.border}`, position: "sticky", top: 0, background: T.surface, zIndex: 8 } },
@@ -712,7 +813,9 @@
                   ? h("div", { key: i, "data-cal-colhead": c.label, style: { padding: "8px 6px", textAlign: "center", borderLeft: `1px solid ${T.border}`, fontSize: "13px", fontWeight: 800, color: c.color, borderBottom: `3px solid ${c.color}` } }, c.label)
                   : h("button", { key: i, onClick: () => { setFecha(d0(c.dia)); setVista("dia"); }, title: "Ver el día por mecánico", style: { padding: "6px", textAlign: "center", border: "none", borderLeft: `1px solid ${T.border}`, background: "transparent", cursor: "pointer", fontFamily: "inherit" } },
                       h("div", { style: { fontSize: "11px", fontWeight: 800, color: mismo(c.dia, new Date()) ? T.rust : T.inkSoft, textTransform: "uppercase" } }, DIAS_C[c.dia.getDay()]),
-                      h("div", { style: { fontSize: "20px", fontWeight: 800, color: mismo(c.dia, new Date()) ? T.rust : T.ink } }, c.dia.getDate())))),
+                      h("div", { style: { fontSize: "20px", fontWeight: 800, color: mismo(c.dia, new Date()) ? T.rust : T.ink } }, c.dia.getDate()),
+                      capas.citas ? h(CupoChip, { d: c.dia }) : null))),
+              vista === "dia" && capas.citas ? h("div", { "data-cal-cupo-hoy": "1", style: { fontSize: "12.5px", padding: "6px 10px", borderBottom: `1px solid ${T.border}`, background: T.bg } }, h("b", null, "Huecos para citas: "), resumenCupo(cupoDe(fecha))) : null,
               h(FilaTodoDia, { T, cols, citas: vis, extras, colDe, onAbrir: setAbierta, unaFila: vista === "dia" }),
               h("div", { "data-cal-scroll": "1", style: { maxHeight: "calc(100vh - 230px)", minHeight: "420px", overflowY: "auto" } },
                 h(Cuadricula, { T, cols, citas: vis, colDe, ro, onAbrir: setAbierta, onMover, onEstirar, onCrear: (col, m0, m1) => nueva(col.dia, m0, m1, col.mec !== undefined ? { mecanico: col.mec } : undefined) }))))),
