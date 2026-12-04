@@ -539,7 +539,7 @@
 
   let miRol = null;
   // Archivar OT en la carpeta compartida: cualquiera que use el cockpit (admin o taller).
-  const puedeArchivar = () => esAdmin() || miRol === "taller";
+  const puedeArchivar = () => esAdmin() || miRol === "taller" || miRol === "alquiler";
   function sinAcceso(rol) {
     return new Promise(() => {
       const l = document.getElementById("loading"); if (l) l.style.display = "none";
@@ -569,7 +569,8 @@
         pingC(); setInterval(pingC, 120000);
         return;
       }
-      if (rol !== "admin" && rol !== "taller") await sinAcceso(rol);
+      // admin y taller (Administrador/Taller): todo. alquiler: solo el grupo Alquiler (lo limita motor.js).
+      if (rol !== "admin" && rol !== "taller" && rol !== "alquiler") await sinAcceso(rol);
     }
     setBadge("busy", "Cargando datos de la nube…");
     const seed = [];

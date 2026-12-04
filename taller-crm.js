@@ -400,7 +400,7 @@
     const [mover, setMover] = useState(null); // { caso, tab } al soltar un caso sobre una pestaña
     const [sobre, setSobre] = useState(null); // pestaña bajo el cursor mientras se arrastra
     const rol = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
-    const sinAcceso = rol && rol !== "admin" && rol !== "comercial";
+    const sinAcceso = rol && !["admin", "taller", "comercial"].includes(rol);
 
     const cambiarVista = (v) => { setVista(v); try { localStorage.setItem("acllar_crm_vista", v); } catch (e) {} };
     const cargar = async () => {

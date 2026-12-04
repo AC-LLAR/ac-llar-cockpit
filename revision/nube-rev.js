@@ -424,8 +424,9 @@
   // Backend compartido con el cockpit: RPC admin_cuentas / tabla perfiles /
   // Edge Function admin-cuentas. Aquí solo va la pantalla.
   const ROLES_CUENTA = [
-    { id: "taller", label: "Taller", desc: "cockpit y app de revisiones" },
-    { id: "comercial", label: "Comercial", desc: "solo expedientes de venta; sin revisiones" },
+    { id: "taller", label: "Administrador/Taller", desc: "ve todo; también revisiones" },
+    { id: "comercial", label: "Comercial", desc: "solo Casos, Calendario, Garantías y Expedientes nuevos; sin revisiones" },
+    { id: "alquiler", label: "Alquiler", desc: "pestaña Alquiler del cockpit y app de revisiones" },
   ];
   const ADMIN_EMAIL = "sebastian@ac-llar.com";
   Nube.cuentas = {
@@ -500,9 +501,9 @@
         <div style="font-size:14px;font-weight:700;margin-bottom:8px">Crear usuario</div>
         <input id="uc-email" type="email" placeholder="email@ac-llar.com" autocomplete="off" style="width:100%;padding:10px;border:1px solid var(--BD);border-radius:10px;font-size:14px;margin-bottom:8px">
         <input id="uc-pass" type="text" placeholder="Contraseña inicial (mín. 8)" autocomplete="new-password" style="width:100%;padding:10px;border:1px solid var(--BD);border-radius:10px;font-size:14px;margin-bottom:8px">
-        <select id="uc-rol" style="width:100%;padding:10px;border:1px solid var(--BD);border-radius:10px;font-size:14px;font-weight:700;margin-bottom:8px">${optRol("taller")}</select>
+        <select id="uc-rol" style="width:100%;padding:10px;border:1px solid var(--BD);border-radius:10px;font-size:14px;font-weight:700;margin-bottom:8px">${optRol("alquiler")}</select>
         <button class="settings-btn primary" id="uc-crear" style="margin:0">Crear usuario</button>
-        <div class="settings-desc" style="margin:8px 0 0">Taller: puede revisar vehículos. Comercial: sin acceso a revisiones. Las contraseñas no se guardan: si alguien la olvida, pon una nueva aquí.</div>
+        <div class="settings-desc" style="margin:8px 0 0">Administrador/Taller y Alquiler: pueden revisar vehículos. Comercial: sin acceso a revisiones. Las contraseñas no se guardan: si alguien la olvida, pon una nueva aquí.</div>
       </div>`;
     const msg = (t, ok) => { const m = document.getElementById("uc-msg"); if (m) m.innerHTML = `<div style="background:var(--WH);border:1px solid ${ok ? "var(--OK)" : "var(--DM)"};color:${ok ? "var(--OK)" : "var(--DM)"};border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;margin-bottom:12px">${esc(t)}</div>`; };
     // cambiar rol
@@ -532,14 +533,14 @@
     if (btnCrear) btnCrear.addEventListener("click", async () => {
       const email = (document.getElementById("uc-email").value || "").trim().toLowerCase();
       const pass = document.getElementById("uc-pass").value || "";
-      const rol = document.getElementById("uc-rol").value || "taller";
+      const rol = document.getElementById("uc-rol").value || "alquiler";
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msg("Email no válido.", false); return; }
       if (pass.length < 8) { msg("La contraseña debe tener al menos 8 caracteres.", false); return; }
       btnCrear.disabled = true;
       try {
         await Nube.cuentas.setRol(email, rol); // rol primero: sin rol no entra a nada (seguro por defecto)
         await Nube.cuentas.accion({ accion: "crear", email, password: pass });
-        msg(rol === "comercial" ? `Cuenta ${email} creada como Comercial (sin acceso a revisiones).` : `Cuenta ${email} creada como Taller. Ya puede entrar a revisar vehículos.`, true);
+        msg(rol === "comercial" ? `Cuenta ${email} creada como Comercial (sin acceso a revisiones).` : `Cuenta ${email} creada como ${ROLES_CUENTA.find((x) => x.id === rol).label}. Ya puede entrar a revisar vehículos.`, true);
         await renderUsuarios();
       } catch (e) { msg(e.message || String(e), false); btnCrear.disabled = false; }
     });
@@ -737,11 +738,11 @@
       }
       if (!email) email = await showLogin();
       Nube.user = email;
-      // Solo admin y taller usan esta app (los comerciales tienen la suya).
+      // Usan esta app: admin, taller (Administrador/Taller) y alquiler. Los comerciales no.
       if (online()) {
         try {
           const { data: rol, error: rolErr } = await sb.rpc("mi_rol");
-          if (!rolErr && rol !== "admin" && rol !== "taller") {
+          if (!rolErr && rol !== "admin" && rol !== "taller" && rol !== "alquiler") {
             document.getElementById("app").innerHTML = `
               <div class="hdr"><div class="hdr-top"><div><h1>AC·LLAR</h1><div class="sub">Revisión de flota</div></div></div></div>
               <div class="container"><div class="settings-section">

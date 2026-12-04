@@ -97,7 +97,7 @@
       const { error } = await sb().from("vehiculos_fuera").update({ estado: "fuera", vuelto_at: null }).eq("id", f.id);
       setHecho(error ? { txt: "No se pudo deshacer: " + error.message, err: true } : null); cargar(); };
     const rol = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
-    const sinAcceso = rol && rol !== "admin" && rol !== "comercial";
+    const sinAcceso = rol && !["admin", "taller"].includes(rol);
     const cargar = async () => {
       if (!sb() || sinAcceso) { setCargando(false); return; }
       const { data, error } = await sb().from("vehiculos_fuera").select(SEL).order("salida", { ascending: true }).limit(2000);

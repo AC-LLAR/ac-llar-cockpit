@@ -2741,14 +2741,16 @@ const inicioOT =
   // "Garantías" = expedientes de garantía/chasis (taller-garantias.js → window.AcllarGarantias).
   const TALLER_TABS = [{ id: "clientes", label: "CASOS" }, { id: "calendario", label: "CALENDARIO" }, { id: "garantias", label: "GARANT\xCDAS" }, { id: "montajes", label: "EXPEDIENTES NUEVOS" }, { id: "fuera", label: "FUERA DE TALLER" }];
   const TallerView = ({ flota }) => {
-    const [tab, setTab] = useState(() => { try { const x = localStorage.getItem("acllar_taller_tab"); return TALLER_TABS.some((t) => t.id === x) ? x : "clientes"; } catch (e) { return "clientes"; } });
-    const ir = (id) => { setTab(id); try { localStorage.setItem("acllar_taller_tab", id); } catch (e) {} };
+    const rolT = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
+    const TABS = TALLER_TABS.filter((t) => t.id !== "fuera" || rolT !== "comercial"); // comercial: sin FUERA DE TALLER
+    const [tab, setTab] = useState(() => { try { const x = localStorage.getItem("acllar_taller_tab"); return TABS.some((t) => t.id === x) ? x : "clientes"; } catch (e) { return "clientes"; } });
+    const ir = (id) => { if (!TABS.some((t) => t.id === id)) return; setTab(id); try { localStorage.setItem("acllar_taller_tab", id); } catch (e) {} };
     useEffect(() => { const f = (e) => { if (e && e.detail) ir(e.detail); }; window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
     const Comp = tab === "garantias" ? window.AcllarGarantias : tab === "montajes" ? window.AcllarMontajes : tab === "fuera" ? window.AcllarFuera : tab === "calendario" ? window.AcllarCalendario : window.AcllarCRM;
     return React.createElement(React.Fragment, null,
       React.createElement("nav", { style: { background: T.surface, borderTop: `1px solid ${T.border}`, borderBottom: `1px solid ${T.border}`, padding: "0 28px", position: "sticky", top: 0, zIndex: 40 } },
         React.createElement("div", { role: "tablist", style: { maxWidth: "1280px", margin: "0 auto", display: "flex", gap: "2px", minHeight: "44px", alignItems: "center" } },
-          TALLER_TABS.map((t) => { const on = t.id === tab; return React.createElement("button", { key: t.id, role: "tab", "aria-selected": on, "data-taller-tab": t.id, onClick: () => ir(t.id), style: { display: "flex", alignItems: "center", padding: "12px 14px", border: "none", background: "transparent", color: on ? T.rust : T.inkSoft, fontSize: "14px", fontWeight: 700, fontFamily: F.body, borderBottom: `2.5px solid ${on ? T.rust : "transparent"}`, marginBottom: "-1px", cursor: "pointer" } }, t.label); }))),
+          TABS.map((t) => { const on = t.id === tab; return React.createElement("button", { key: t.id, role: "tab", "aria-selected": on, "data-taller-tab": t.id, onClick: () => ir(t.id), style: { display: "flex", alignItems: "center", padding: "12px 14px", border: "none", background: "transparent", color: on ? T.rust : T.inkSoft, fontSize: "14px", fontWeight: 700, fontFamily: F.body, borderBottom: `2.5px solid ${on ? T.rust : "transparent"}`, marginBottom: "-1px", cursor: "pointer" } }, t.label); }))),
       React.createElement("main", { style: { maxWidth: "1280px", margin: "0 auto", padding: "24px 28px 60px" } },
         Comp ? React.createElement(Comp, { key: tab, T, F, flota: flota || [] })
           : React.createElement("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "40px 28px", textAlign: "center", color: T.inkSoft } }, "No se pudo cargar esta pesta\xF1a. Recarga la p\xE1gina (F5).")));
@@ -3003,16 +3005,18 @@ const inicioOT =
           React.createElement("button", { disabled: !m, onClick: () => onDone(m), style: { cursor: m ? "pointer" : "not-allowed", opacity: m ? 1 : 0.5, padding: "8px 14px", borderRadius: "10px", border: `1px solid ${T.ok}`, background: T.ok, color: "#fff", fontWeight: 700, fontSize: "13px", fontFamily: F.body } }, yaReparado ? "Guardar" : "Marcar reparado"))));
   }
   const ROLES_CUENTA = [
-    { id: "taller", label: "Taller", desc: "cockpit y app de revisiones" },
-    { id: "comercial", label: "Comercial", desc: "solo TALLER → Clientes (CRM); sin alquiler ni revisiones" },
+    { id: "taller", label: "Administrador/Taller", desc: "ve todo: Alquiler, Taller y app de revisiones (sin copias de seguridad ni cuentas)" },
+    { id: "comercial", label: "Comercial", desc: "solo Casos, Calendario, Garantías y Expedientes nuevos" },
+    { id: "alquiler", label: "Alquiler", desc: "solo la pestaña Alquiler y la app de revisiones; sin Taller ni avisos de mantenimiento" },
   ];
+  const ROL_TXT = { taller: "Administrador/Taller: lo ve todo (Alquiler, Taller y app de revisiones).", comercial: "Comercial: solo Casos, Calendario, Garantías y Expedientes nuevos.", alquiler: "Alquiler: solo la pestaña Alquiler y la app de revisiones." };
   function CuentasModal({ onClose }) {
     const C = window.acllarCloud || {};
     const [lista, setLista] = React.useState(null);
     const [err, setErr] = React.useState("");
     const [msg, setMsg] = React.useState("");
     const [busy, setBusy] = React.useState(false);
-    const [nueva, setNueva] = React.useState({ email: "", password: "", rol: "taller" });
+    const [nueva, setNueva] = React.useState({ email: "", password: "", rol: "alquiler" });
     const [pwFor, setPwFor] = React.useState(null);
     const [pw, setPw] = React.useState("");
     const [, tick] = React.useState(0);
@@ -3080,9 +3084,9 @@ const inicioOT =
               const email = nueva.email.trim().toLowerCase(), rol = nueva.rol;
               // Primero el rol: si la cuenta se crea sin rol no puede entrar a nada (seguro por defecto).
               try { await C.cuentas.setRol(email, rol); } catch (e) { setErr(e.message || String(e)); return; }
-              const ok = rol === "comercial" ? `Cuenta ${email} creada como Comercial. Al entrar al cockpit solo verá TALLER → Clientes; no tiene acceso a alquiler ni a la app de revisiones.` : `Cuenta ${email} creada como Taller. Ya puede entrar al cockpit y a la app de revisiones.`;
-              if (await run({ accion: "crear", email, password: nueva.password }, ok)) setNueva({ email: "", password: "", rol: "taller" }); }, style: { ...btn("primary"), opacity: !nueva.email || nueva.password.length < 8 ? 0.5 : 1 } }, "Crear")),
-          React.createElement("div", { style: { fontSize: "11.5px", color: T.inkFaint, marginTop: "8px" } }, "Taller: cockpit de alquiler y app de revisiones (no ve el CRM de clientes). Comercial: solo TALLER → Clientes. Las contraseñas no se pueden ver: Supabase no las guarda; si alguien la olvida, ponle una nueva aquí. Solo tú eres administrador."))));
+              const ok = `Cuenta ${email} creada. ${ROL_TXT[rol] || ""}`;
+              if (await run({ accion: "crear", email, password: nueva.password }, ok)) setNueva({ email: "", password: "", rol: "alquiler" }); }, style: { ...btn("primary"), opacity: !nueva.email || nueva.password.length < 8 ? 0.5 : 1 } }, "Crear")),
+          React.createElement("div", { style: { fontSize: "11.5px", color: T.inkFaint, marginTop: "8px" } }, ROL_TXT.taller + " " + ROL_TXT.comercial + " " + ROL_TXT.alquiler + " Las contraseñas no se pueden ver: Supabase no las guarda; si alguien la olvida, ponle una nueva aquí. Solo tú eres administrador."))));
   }
   function SessionGear() {
     const [open, setOpen] = React.useState(false);
@@ -3112,7 +3116,7 @@ const inicioOT =
       open && React.createElement("div", { role: "dialog", "aria-label": "Sesión", style: { position: "absolute", right: 0, top: "calc(100% + 8px)", zIndex: 9500, width: "270px", background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", boxShadow: "0 12px 32px rgba(15,27,46,.18)", padding: "16px", fontFamily: F.body, textAlign: "left" } },
         React.createElement("div", { style: { fontFamily: F.display, fontSize: "15px", fontWeight: 700, color: T.ink, marginBottom: "12px" } }, "Cuenta"),
         fila("Sesión iniciada", email || "—"),
-        fila("Permisos", admin ? "Administrador (copias de seguridad, archivo y cuentas)" : (C.rol && C.rol() === "taller") ? "Taller" : "Usuario"),
+        fila("Permisos", admin ? "Administrador (copias de seguridad, archivo y cuentas)" : (C.rol && C.rol() === "taller") ? "Administrador/Taller" : (C.rol && C.rol() === "alquiler") ? "Alquiler" : (C.rol && C.rol() === "comercial") ? "Comercial" : "Usuario"),
         fila("Este equipo", C.equipo || C.device || "—", true),
         React.createElement("button", { onClick: () => { setOpen(false); setAtajosOpen(true); }, style: { width: "100%", marginTop: "2px", marginBottom: "8px", cursor: "pointer", padding: "9px 12px", borderRadius: "10px", border: `1px solid ${T.border}`, background: T.surface, color: T.ink, fontWeight: 700, fontSize: "13px", fontFamily: F.body } }, "⌨ Atajos de teclado"),
         admin && C.cuentas && React.createElement("button", { onClick: () => { setOpen(false); setCuentas(true); }, style: { width: "100%", marginTop: "2px", marginBottom: "8px", cursor: "pointer", padding: "9px 12px", borderRadius: "10px", border: `1px solid ${T.border}`, background: T.surface, color: T.ink, fontWeight: 700, fontSize: "13px", fontFamily: F.body } }, "Gestionar cuentas"),
@@ -12677,7 +12681,10 @@ const parseOTDateTime = (value) => {
       } catch { }
     }, [theme]);
 const [activeTab, setActiveTab] = useState(() => { try { return /^#voz/.test(window.location.hash) ? "voz" : "today"; } catch (e) { return "today"; } });
-    const [grupo, setGrupoState] = useState(() => { try { return localStorage.getItem("acllar_grupo") === "taller" ? "taller" : "alquiler"; } catch (e) { return "alquiler"; } });
+    const [grupoGuardado, setGrupoState] = useState(() => { try { return localStorage.getItem("acllar_grupo") === "taller" ? "taller" : "alquiler"; } catch (e) { return "alquiler"; } });
+    // Rol «alquiler»: solo el grupo Alquiler, sin Taller ni la franja de mantenimiento.
+    const soloAlquiler = !!(window.acllarCloud && window.acllarCloud.rol && window.acllarCloud.rol() === "alquiler");
+    const grupo = soloAlquiler ? "alquiler" : grupoGuardado;
     const setGrupo = (g) => { setGrupoState(g); try { localStorage.setItem("acllar_grupo", g); } catch (e) {} };
 const [detailOrigin, setDetailOrigin] = useState("fleet");    
 const [globalSede, setGlobalSede] = useState([]);
@@ -15688,7 +15695,7 @@ Backup: ${(parsed.vehicles || []).length} veh\xEDculos, ${(parsed.damages || [])
         theme,
         onToggleTheme: toggleTheme
       }
-    ), React.createElement(MantBanner, { vehicles: state.vehicles, onOpen: (id) => { setGrupo("alquiler"); setActiveTab("fleet"); setDetailOrigin("fleet"); setSelectedVehicleId(id); setView("detail"); } }),
+    ), !soloAlquiler && React.createElement(MantBanner, { vehicles: state.vehicles, onOpen: (id) => { setGrupo("alquiler"); setActiveTab("fleet"); setDetailOrigin("fleet"); setSelectedVehicleId(id); setView("detail"); } }),
       React.createElement(VozGlobal, { vehicles: state.vehicles, damages: state.damages, depositLog: state.depositLog,
         onAbrirOT: (id) => {
           const idn = (x) => String(x || "").toUpperCase().replace(/[A-Z]+$/, "").replace(/-0*/, "-");
@@ -15699,7 +15706,7 @@ Backup: ${(parsed.vehicles || []).length} veh\xEDculos, ${(parsed.damages || [])
           openRevision(row); return "ok";
         }, onMarkReturned: handleMarkReturned, onSetEstado: handleSetWorkflowStatus, onLeftUnreviewed: handleLeftUnreviewed, onDepositEvent: handleDepositEvent, onMarkAviso: handleMarkAvisoOficina, fichaId: grupo === "alquiler" && activeTab === "fleet" && view === "detail" ? selectedVehicleId : null, oculto: activeTab === "voz",
         onAbrirDanos: (id) => { setGrupo("alquiler"); setActiveTab("fleet"); setDetailOrigin("fleet"); setSelectedVehicleId(id); setView("detail"); setTimeout(() => { try { window.dispatchEvent(new CustomEvent("acllar-voz-ver", { detail: { danos: true } })); } catch (e) {} }, 350); },
-        onReparar: handleVozReparar, onCargo: handleChangeDamageCargo, onRestaurar: handleVozRestaurar }), React.createElement(GroupBar, { grupo, onChange: setGrupo }), grupo === "alquiler" && /* @__PURE__ */ React.createElement(TabBar, { active: activeTab, onChange: setActiveTab }), grupo === "taller" && React.createElement(TallerView, { flota: state.vehicles }), grupo === "alquiler" && watchStatus === "active" && /* @__PURE__ */ React.createElement("div", { style: {
+        onReparar: handleVozReparar, onCargo: handleChangeDamageCargo, onRestaurar: handleVozRestaurar }), !soloAlquiler && React.createElement(GroupBar, { grupo, onChange: setGrupo }), grupo === "alquiler" && /* @__PURE__ */ React.createElement(TabBar, { active: activeTab, onChange: setActiveTab }), grupo === "taller" && React.createElement(TallerView, { flota: state.vehicles }), grupo === "alquiler" && watchStatus === "active" && /* @__PURE__ */ React.createElement("div", { style: {
       display: "flex",
       alignItems: "center",
       gap: "10px",

@@ -183,7 +183,7 @@
     useEffect(() => { const f = (e) => { if (!e || e.detail !== "montajes") return; try { const x = localStorage.getItem("acllar_montaje_abrir"); if (x) { localStorage.removeItem("acllar_montaje_abrir"); setAbierto(x); } } catch (y) {} };
       window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
     const rol = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
-    const sinAcceso = rol && rol !== "admin" && rol !== "comercial";
+    const sinAcceso = rol && !["admin", "taller", "comercial"].includes(rol);
     const cargar = async () => {
       if (!sb() || sinAcceso) { setCargando(false); return; }
       const [a, b] = await Promise.all([
