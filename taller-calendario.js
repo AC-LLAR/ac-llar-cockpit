@@ -330,7 +330,7 @@
     useEffect(() => { clearTimeout(t.current); if (cli || selBC || nuevo || qSafe(q).length < 2) { setRes([]); return; } t.current = setTimeout(async () => { try { setRes(await buscarClientes(q)); } catch (e) {} }, 300); }, [q, cli, selBC, nuevo]);
     // Casos y garantías abiertos del cliente, para vincular la cita
     useEffect(() => { let vivo = true; if (!cli) { setAbiertos({ casos: [], garantias: [] }); return; }
-      Promise.all([sb().from("crm_casos").select("id,estado,tipo,consulta,vehiculo,archivado,created_at").eq("cliente_id", cli.id).eq("archivado", false).order("created_at", { ascending: false }).limit(30),
+      Promise.all([sb().from("crm_casos").select("id,estado,tipo,consulta,vehiculo,archivado,created_at,horas_estimadas").eq("cliente_id", cli.id).eq("archivado", false).order("created_at", { ascending: false }).limit(30),
         sb().from("garantias").select("id,numero,estado,vehiculo,caso_id,archivado,created_at").eq("cliente_id", cli.id).eq("archivado", false).order("created_at", { ascending: false }).limit(30)])
         .then(([a, b]) => { if (!vivo) return; const finC = (e) => { const x = U.est ? U.est(e) : null; return x && x.fin; }; const EG = (window.AcllarGarantias && window.AcllarGarantias._test && window.AcllarGarantias._test.EST) || {};
           setAbiertos({ casos: (a.data || []).filter((k) => !finC(k.estado) && k.estado !== "en_garantias" || ("c:" + k.id) === link), garantias: (b.data || []).filter((g) => !(EG[g.estado] || {}).fin && !["cerrada", "descartada"].includes(g.estado) || ("g:" + g.id) === link) }); });
@@ -363,6 +363,8 @@
         setSugDias(xs); });
       return () => { vivo = false; }; }, [d.fecha, d.mecanico, d.tipo, d.horas, cuenta]);
     const chequeo = cuenta && cupo ? comprobarCupo(cupo, citaPrueba) : { ok: true };
+    // Horas del caso vinculado (si la cita aún no tiene)
+    useEffect(() => { if (casoSel && casoSel.horas_estimadas != null) setD((x) => (x.horas === "" ? { ...x, horas: String(casoSel.horas_estimadas) } : x)); }, [casoSel && casoSel.id]);
     // Horas de una garantía: suma de las horas de sus problemas
     useEffect(() => { let vivo = true; if (!garSel || d.horas !== "") return;
       sb().from("garantia_lineas").select("horas,anulada,tipo").eq("garantia_id", garSel.id).then(({ data }) => { if (!vivo) return; const t = (data || []).filter((x) => !x.anulada && x.horas != null).reduce((s2, x) => s2 + Number(x.horas || 0), 0); if (t > 0) setD((x) => (x.horas === "" ? { ...x, horas: String(Math.round(t * 100) / 100) } : x)); });
@@ -392,6 +394,7 @@
           cliente_id: d.tipo === "bloqueo" ? null : clienteId, caso_id: garSel ? garSel.caso_id || null : casoSel ? casoSel.id : null, garantia_id: garSel ? garSel.id : null, vehiculo: d.tipo === "bloqueo" ? null : vehiculo };
         const r = inicial.id ? await sb().from("citas").update(row).eq("id", inicial.id).select("*").single() : await sb().from("citas").insert(row).select("*").single();
         if (r.error) throw r.error;
+        if (casoSel && cuenta && citaPrueba.horas_estimadas != null && Number(casoSel.horas_estimadas) !== citaPrueba.horas_estimadas) await sb().from("crm_casos").update({ horas_estimadas: citaPrueba.horas_estimadas }).eq("id", casoSel.id);
         if (opcCita && pasar) { const p = await sb().from(opcCita.tabla).update({ estado: "cita_asignada", ...(opcCita.s.set || {}) }).eq("id", opcCita.id); if (p.error) throw p.error; }
         onSaved(r.data);
       } catch (e) { setErr("No se pudo guardar: " + (e.message || e)); setGuardando(false); }
@@ -830,5 +833,6 @@
   }
 
   window.AcllarCalendario = Calendario;
+  window.AcllarCalendario.cupo = { cupoRango, comprobarCupo, resumenCupo, keyD, huecosDe };
   window.AcllarCalendario._test = { aItems, carriles, enHorario, msgRecordatorio, MECANICOS, colorMec };
 })();

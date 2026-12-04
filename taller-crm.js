@@ -84,7 +84,7 @@
   const CAMPOS = { docs_extra: "Otros documentos de BC", vehiculos_extra: "Otros vehículos", sin_bc: "Cobro sin documento de BC", cobro_metodo: "Forma de pago", cobro_concepto: "Concepto del cobro", movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
     garantia_100: "100 % garantía", senal_importe: "Señal / pagado a cuenta", senal_comprobante_at: "Comprobante", senal_aviso_at: "Aviso a contabilidad", garantia_fabricante: "Fabricante",
     garantia_reclamacion: "Nº reclamación", garantia_ultimo_contacto: "Último contacto fabricante", garantia_resultado: "Resultado garantía", garantia_cubre: "Cubre", garantia_no_cubre: "No cubre",
-    piezas_previstas: "Llegada de piezas", cita_at: "Cita", cerrado_at: "Cerrado", motivo_cierre: "Motivo de cierre", archivado: "Archivado", rama: "Rama", vehiculo: "Vehículo",
+    piezas_previstas: "Llegada de piezas", cita_at: "Cita", horas_estimadas: "Horas estimadas", cerrado_at: "Cerrado", motivo_cierre: "Motivo de cierre", archivado: "Archivado", rama: "Rama", vehiculo: "Vehículo",
     consulta: "Consulta", tipo: "Tipo", canal: "Canal", nombre: "Nombre", apellidos: "Apellidos", telefono: "Teléfono", email: "Email", nif: "NIF", direccion: "Dirección", cp: "CP",
     ciudad: "Población", provincia: "Provincia", vehiculos: "Vehículos", notas: "Notas", bc_no: "Nº cliente BC", tipo_cliente: "Tipo de cliente" };
 
@@ -323,6 +323,21 @@
     const u = await sb().from("citas").update({ mecanico: mec || null }).eq("id", c.id); return !u.error;
   };
   // Mecánico de la cita del caso o de la garantía, con botones para cambiarlo
+  // Huecos del taller el día de la cita del caso (aviso; las citas se cuadran en el calendario)
+  function CupoCaso({ T, caso, citaAt, horas }) {
+    const [r, setR] = useState(null);
+    useEffect(() => { let vivo = true; const C = window.AcllarCalendario && window.AcllarCalendario.cupo; if (!C || !citaAt) { setR(null); return; }
+      const k = (() => { const x = new Date(citaAt); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; })();
+      (async () => { const cs = await sb().from("citas").select("id,mecanico,inicio,estado").eq("caso_id", caso.id).eq("estado", "programada").order("inicio", { ascending: false }).limit(5);
+        const mia = ((cs && cs.data) || []).find((x) => C.keyD(new Date(x.inicio)) === k) || null;
+        const info = (await C.cupoRango(k, k)).de(k, mia && mia.id);
+        const res = C.comprobarCupo(info, { tipo: "taller", estado: "programada", mecanico: mia ? mia.mecanico : null, horas_estimadas: horas === "" || horas == null ? null : Number(String(horas).replace(",", ".")) });
+        if (vivo) setR({ info, res, txt: C.resumenCupo(info) }); })();
+      return () => { vivo = false; }; }, [citaAt, horas, caso.id]);
+    if (!r) return null;
+    return h("div", { "data-crm-cupo": r.res.ok ? "ok" : "no", style: { fontSize: "12.5px", borderRadius: "10px", padding: "7px 10px", background: r.res.ok ? T.bg : "#FEF2F2", color: r.res.ok ? T.inkSoft : "#991B1B", border: r.res.ok ? "none" : `1px solid ${T.danger}` } },
+      r.res.ok ? `Ese día: ${r.txt}.` : h(React.Fragment, null, h("b", null, "⛔ " + r.res.txt), " Cuádrala en el calendario («📅 Dar cita») para ver los días con hueco."));
+  }
   function MecanicoCita({ T, filtro, citaAt }) {
     const [mec, setMec] = useState(undefined); const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(false);
     const clave = JSON.stringify(filtro);
@@ -1221,7 +1236,7 @@
     const [d, setD] = useState({});
     useEffect(() => { setD({ proxima_accion: caso.proxima_accion || "", responsable: caso.responsable || "", fecha_limite: toLocalInput(caso.fecha_limite), oferta_bc: caso.oferta_bc || "", pedido_bc: caso.pedido_bc || "", factura_bc: caso.factura_bc || "", senal_importe: caso.senal_importe ?? "",
       vehiculos_extra: Array.isArray(caso.vehiculos_extra) ? caso.vehiculos_extra : [],
-      garantia_fabricante: caso.garantia_fabricante || "", garantia_reclamacion: caso.garantia_reclamacion || "", garantia_cubre: caso.garantia_cubre || "", garantia_no_cubre: caso.garantia_no_cubre || "", piezas_previstas: caso.piezas_previstas || "", cita_at: toLocalInput(caso.cita_at), vehiculo: caso.vehiculo || "", tipo: caso.tipo || "", canal: caso.canal || "", consulta: caso.consulta || "" }); }, [caso.id, caso.updated_at]);
+      garantia_fabricante: caso.garantia_fabricante || "", garantia_reclamacion: caso.garantia_reclamacion || "", garantia_cubre: caso.garantia_cubre || "", garantia_no_cubre: caso.garantia_no_cubre || "", piezas_previstas: caso.piezas_previstas || "", cita_at: toLocalInput(caso.cita_at), horas_estimadas: caso.horas_estimadas != null ? String(caso.horas_estimadas) : "", vehiculo: caso.vehiculo || "", tipo: caso.tipo || "", canal: caso.canal || "", consulta: caso.consulta || "" }); }, [caso.id, caso.updated_at]);
     const cargarEv = async () => { const { data } = await sb().from("crm_eventos").select("*").eq("caso_id", caso.id).order("at", { ascending: false }).limit(300); setEv((data || []).filter((e) => !BITACORA.includes(e.tipo))); };
     useEffect(() => { cargarEv(); }, [caso.id, caso.updated_at]);
 
@@ -1252,7 +1267,7 @@
     const guardarDatos = () => {
       const p = {};
       const map = { proxima_accion: (v) => v || null, responsable: (v) => v || null, fecha_limite: fromLocalInput, oferta_bc: (v) => norm(v) || null, pedido_bc: (v) => norm(v) || null, factura_bc: (v) => norm(v) || null, senal_importe: (v) => (v === "" ? null : Number(String(v).replace(",", "."))),
-        garantia_fabricante: (v) => v || null, garantia_reclamacion: (v) => v || null, garantia_cubre: (v) => v || null, garantia_no_cubre: (v) => v || null, piezas_previstas: (v) => v || null, cita_at: fromLocalInput, vehiculo: (v) => v || null, tipo: (v) => v || null, canal: (v) => v || null, consulta: (v) => (String(v || "").trim() || null) };
+        garantia_fabricante: (v) => v || null, garantia_reclamacion: (v) => v || null, garantia_cubre: (v) => v || null, garantia_no_cubre: (v) => v || null, piezas_previstas: (v) => v || null, cita_at: fromLocalInput, horas_estimadas: (v) => (v === "" || v == null ? null : Number(String(v).replace(",", "."))), vehiculo: (v) => v || null, tipo: (v) => v || null, canal: (v) => v || null, consulta: (v) => (String(v || "").trim() || null) };
       Object.keys(map).forEach((k) => { const v = map[k](d[k]); const old = caso[k] == null ? null : caso[k]; const same = /_at$|fecha_limite/.test(k) ? (v ? Math.floor(new Date(v).getTime() / 6e4) : null) === (old ? Math.floor(new Date(old).getTime() / 6e4) : null) : String(v ?? "") === String(old ?? ""); if (!same) p[k] = v; });
       const ex = (d.vehiculos_extra || []).map((x) => String(x || "").trim()).filter(Boolean);
       if (JSON.stringify(ex) !== JSON.stringify(Array.isArray(caso.vehiculos_extra) ? caso.vehiculos_extra : [])) p.vehiculos_extra = ex;
@@ -1584,9 +1599,12 @@
             (d.tipo || caso.tipo) !== caso.tipo ? h("div", { style: { fontSize: "12px", color: T.warn } }, "Pulsa “Guardar cambios” para aplicar el cambio de tipo. Queda registrado en el historial.") : null)),
         s.gar ? null : h(Box, { T }, h(Lbl, { T }, "Piezas y cita"),
           h("div", { style: { display: "grid", gridTemplateColumns: "1fr", gap: "8px" } },
-            h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
+            h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 0.8fr", gap: "8px" } },
               h(Field, { T, label: "Llegada prevista de piezas" }, h("input", { type: "date", value: d.piezas_previstas || "", onChange: set("piezas_previstas"), style: I })),
-              h(Field, { T, label: "Cita" }, h("input", { type: "datetime-local", value: d.cita_at || "", onChange: set("cita_at"), style: I }))),
+              h(Field, { T, label: "Cita" }, h("input", { type: "datetime-local", value: d.cita_at || "", onChange: set("cita_at"), style: I })),
+              h(Field, { T, label: "Horas de trabajo estimadas" }, h("input", { type: "number", min: 0, step: 0.5, "data-crm-horas": "1", "aria-label": "Horas de trabajo estimadas", value: d.horas_estimadas, onChange: set("horas_estimadas"), placeholder: "p. ej. 3", style: I }))),
+            h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Hasta 4 h: el mecánico puede hacer otra ese día · más de 4 h: ese día solo hace esta. Se copian a la cita del calendario."),
+            h(CupoCaso, { T, caso, citaAt: fromLocalInput(d.cita_at), horas: d.horas_estimadas }),
             h(MecanicoCita, { T, filtro: { caso_id: caso.id }, citaAt: caso.cita_at }),
             h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
               caso.cita_at ? h("button", { "data-crm-vercal": "1", onClick: () => verCal(caso.cita_at), style: { ...btn(T, "s"), fontSize: "12.5px" } }, "📅 Ver la cita en el calendario") : null,
