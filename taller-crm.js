@@ -81,7 +81,7 @@
   const est = (k) => E[k] || { l: k || "—", f: "consulta", c: "gris", sig: [] };
   const FASES = [["consulta", "Consulta"], ["presupuesto", "Presupuesto"], ["piezas", "Piezas"], ["cita", "Cita"], ["retirar", "Para retirar o enviado"]];
   const RECORRIDO = ["consulta", "presupuesto", "piezas", "cita", "retirar"];
-  const CAMPOS = { sin_bc: "Cobro sin documento de BC", cobro_metodo: "Forma de pago", cobro_concepto: "Concepto del cobro", movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
+  const CAMPOS = { vehiculos_extra: "Otros vehículos", sin_bc: "Cobro sin documento de BC", cobro_metodo: "Forma de pago", cobro_concepto: "Concepto del cobro", movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
     garantia_100: "100 % garantía", senal_importe: "Señal / pagado a cuenta", senal_comprobante_at: "Comprobante", senal_aviso_at: "Aviso a contabilidad", garantia_fabricante: "Fabricante",
     garantia_reclamacion: "Nº reclamación", garantia_ultimo_contacto: "Último contacto fabricante", garantia_resultado: "Resultado garantía", garantia_cubre: "Cubre", garantia_no_cubre: "No cubre",
     piezas_previstas: "Llegada de piezas", cita_at: "Cita", cerrado_at: "Cerrado", motivo_cierre: "Motivo de cierre", archivado: "Archivado", rama: "Rama", vehiculo: "Vehículo",
@@ -295,6 +295,8 @@
   const digTel = (x) => String(x || "").replace(/\D/g, "").replace(/^(00)?34(?=\d{9}$)/, "");
   const telsDe = (c) => { const out = []; if (!c) return out; [c.telefono, c.movil].forEach((x) => { const v = String(x || "").trim(); if (v && !out.some((y) => digTel(y) === digTel(v))) out.push(v); }); return out; };
   const telMovil = (c) => { const xs = telsDe(c); return xs.find((x) => /^[67]\d{8}$/.test(digTel(x))) || xs[0] || ""; }; // para WhatsApp, mejor el que sea móvil
+  // Una consulta puede ser de varios vehículos: «vehiculo» es el principal y «vehiculos_extra» los demás.
+  const vehsCaso = (c) => (c ? [c.vehiculo, ...(Array.isArray(c.vehiculos_extra) ? c.vehiculos_extra : [])].filter(Boolean).join(" + ") : "");
   const telWa = (t) => { const d = String(t || "").replace(/\D/g, ""); if (!d) return ""; return d.length === 9 && /^[6789]/.test(d) ? "34" + d : d.replace(/^00/, ""); };
   // Saltar entre pestañas de TALLER
   const irA = (tab, claves) => { try { Object.keys(claves || {}).forEach((k) => localStorage.setItem(k, claves[k])); } catch (e) {} window.dispatchEvent(new CustomEvent("acllar-taller-tab", { detail: tab })); };
@@ -546,9 +548,9 @@
   const FIN_CASO = ["retirado", "concluido", "recibida_cliente", "rechazado", "sin_respuesta", "cerrado", "descartado", "en_garantias"];
   async function abiertosDeCliente(clienteId) {
     const [a, b] = await Promise.all([
-      sb().from("crm_casos").select("id,estado,cliente_id,vehiculo,created_at,created_by,consulta").eq("cliente_id", clienteId).eq("archivado", false).not("estado", "in", `(${FIN_CASO.join(",")})`).limit(20),
+      sb().from("crm_casos").select("id,estado,cliente_id,vehiculo,vehiculos_extra,created_at,created_by,consulta").eq("cliente_id", clienteId).eq("archivado", false).not("estado", "in", `(${FIN_CASO.join(",")})`).limit(20),
       sb().from("garantias").select("id,numero,estado,cliente_id,vehiculo,created_at,created_by").eq("cliente_id", clienteId).eq("archivado", false).not("estado", "in", "(cerrada,descartada)").limit(20)]);
-    return [...(a.data || []).map((k) => ({ kind: "caso", id: k.id, estado: k.estado, cliente_id: k.cliente_id, vehiculo: k.vehiculo, created_at: k.created_at, created_by: k.created_by })),
+    return [...(a.data || []).map((k) => ({ kind: "caso", id: k.id, estado: k.estado, cliente_id: k.cliente_id, vehiculo: vehsCaso(k), created_at: k.created_at, created_by: k.created_by })),
       ...(b.data || []).map((g) => ({ kind: "garantia", id: g.id, ref: g.numero, estado: g.estado, cliente_id: g.cliente_id, vehiculo: [g.vehiculo && g.vehiculo.modelo, g.vehiculo && normMat(g.vehiculo.matricula)].filter(Boolean).join(" · "), created_at: g.created_at, created_by: g.created_by }))];
   }
   const estadoDe = (x) => { try {
@@ -779,7 +781,7 @@
             onDragStart: (e) => { e.dataTransfer.setData("text/caso", c.id); e.dataTransfer.effectAllowed = "move"; }, style: { cursor: "pointer", background: v && v.c === "rojo" ? "rgba(220,38,38,.04)" : "transparent" } },
             h("td", { style: { ...td, whiteSpace: "nowrap" } }, h(ChipNueva, { x: c }), esNueva(c) ? h("br") : null, v ? h(Chip, { c: v.c }, v.t) : s.fin && (c.cerrado_at || c.estado_at) ? h("span", { style: { color: T.inkSoft, fontSize: "12.5px" } }, fFecha(c.cerrado_at || c.estado_at)) : h("span", { style: { color: T.inkFaint } }, "—")),
             h("td", { style: { ...td, whiteSpace: "nowrap", color: T.inkSoft, fontSize: "12.5px" } }, fFecha(c.created_at)),
-            h("td", { style: td }, h(NombreLink, { c: c.cliente, onCliente }), h(ChipCli, { c: c.cliente }), h("div", { style: { color: T.inkSoft, fontSize: "12.5px" } }, c.vehiculo || "—")),
+            h("td", { style: td }, h(NombreLink, { c: c.cliente, onCliente }), h(ChipCli, { c: c.cliente }), h("div", { style: { color: T.inkSoft, fontSize: "12.5px" } }, vehsCaso(c) || "—")),
             h("td", { style: { ...td, maxWidth: "200px" } }, h(CeldaClave, { T, valor: c.clave, tabla: "crm_casos", id: c.id })),
             h("td", { style: td }, lblTipos(c.tipo)),
             h("td", { style: td }, h(Chip, { c: s.c }, s.l), c.pagado_at ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "verde" }, c.sin_bc ? "💶 Cobrado sin BC" : "💶 Pagado")) : null, c.factura_bc ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "azul", title: `Factura de servicio ${c.factura_bc}` }, "🧾 Facturado")) : null, s.fin && c.motivo_cierre ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "4px", maxWidth: "240px" } }, c.motivo_cierre) : null),
@@ -803,7 +805,7 @@
         return h("section", { key: f, style: { background: T.bgAlt, borderRadius: "14px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px", minHeight: "200px" } },
           h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px", letterSpacing: ".08em", textTransform: "uppercase", fontWeight: 800, color: T.inkSoft, padding: "4px 2px" } }, h("span", null, nombre), h(Chip, null, xs.length)),
           xs.map((c) => { const v = chipPlazo(plazo(c)), s = est(c.estado); return h("div", { key: c.id, "data-crm-card": c.id, role: "button", tabIndex: 0, className: "acl-tarjeta" + (esNueva(c) ? " acl-es-nueva" : ""), onClick: () => onOpen(c.id), onKeyDown: (e) => { if (e.key === "Enter") onOpen(c.id); }, draggable: true, title: "Clic para abrir · arrastra a una pestaña para moverlo", onDragStart: (e) => { e.dataTransfer.setData("text/caso", c.id); e.dataTransfer.effectAllowed = "move"; }, style: { textAlign: "left", cursor: "pointer", fontFamily: "inherit", color: T.ink, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "11px", display: "flex", flexDirection: "column", gap: "6px" } },
-            esNueva(c) ? h("div", null, h(ChipNueva, { x: c, borde: 11 })) : null, h("span", null, h(NombreLink, { c: c.cliente, onCliente })), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, [c.vehiculo, lblTipos(c.tipo)].filter(Boolean).join(" · ")),
+            esNueva(c) ? h("div", null, h(ChipNueva, { x: c, borde: 11 })) : null, h("span", null, h(NombreLink, { c: c.cliente, onCliente })), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, [vehsCaso(c), lblTipos(c.tipo)].filter(Boolean).join(" · ")),
             h("span", null, h(Chip, { c: s.c }, s.l)), c.pagado_at ? h("span", null, h(Chip, { c: "verde" }, c.sin_bc ? "💶 Cobrado sin BC" : "💶 Pagado")) : null, c.factura_bc ? h("span", null, h(Chip, { c: "azul" }, "🧾 Facturado")) : null, v && v.c !== "gris" ? h("span", null, h(Chip, { c: v.c }, v.t)) : null); }));
       })));
   }
@@ -972,7 +974,7 @@
       h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
       h("div", { style: { position: "relative", width: "min(560px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, padding: "20px", display: "flex", flexDirection: "column", gap: "12px", fontFamily: F.body, color: T.ink } },
         h("div", { style: { fontFamily: F.display, fontSize: "20px", fontWeight: 800 } }, `Mover a ${TAB_NOMBRE[tab]}`),
-        h("div", { style: { fontSize: "13.5px", color: T.inkSoft } }, h("b", { style: { color: T.ink } }, nombreCli(caso.cliente)), ` · ${caso.vehiculo || lblTipos(caso.tipo)} · ahora en "${est(caso.estado).l}"`),
+        h("div", { style: { fontSize: "13.5px", color: T.inkSoft } }, h("b", { style: { color: T.ink } }, nombreCli(caso.cliente)), ` · ${vehsCaso(caso) || lblTipos(caso.tipo)} · ahora en "${est(caso.estado).l}"`),
         tab === "standby" ? h(StandbyBox, { T, guardando: trab, onCancel: onClose, onConfirm: async (mot) => { setTrab(true); setErr(""); const { data, error } = await ponerStandby(caso, mot); setTrab(false); if (error) { setErr("No se pudo: " + error.message); return; } onSaved(data); } })
         : tab === "descartados" ? h(CierreBox, { T, que: "caso", guardando: trab, onCancel: onClose, onConfirm: (modo, mot, n) => ir(modo === "descartar" ? "descartado" : "cerrado", `${mot}: ${n}`, { motivo_cierre: `${mot}: ${n}` }) })
           : !opciones.length ? h("div", { style: { fontSize: "13px" } }, "No hay ningún paso de esa pestaña al que llevarlo.")
@@ -1075,6 +1077,25 @@
   }
   // Oferta hecha a «Clientes Varios» con vehículo genérico → pasarla al cliente real SIN cambiar su número.
   // BC borra las líneas al cambiar el cliente; la función bc-oferta-cliente guarda antes una copia (en la bitácora) y las vuelve a escribir.
+  // Vehículos de la consulta: el principal y los demás (texto «modelo · matrícula»); propone los de la ficha del cliente.
+  function VehiculosCaso({ T, I, cliente, principal, extra, onChange }) {
+    const todos = [principal, ...extra];
+    const fichaVs = ((cliente && cliente.vehiculos) || []).map(asVeh).map((v) => vehTxt(v) || v.modelo).filter(Boolean);
+    const libres = fichaVs.filter((t) => !todos.some((x) => normMat(x) && normMat(x) === normMat(t)));
+    const setI = (i, v) => { const n = [...todos]; n[i] = v; onChange(n[0], n.slice(1)); };
+    const quitar = (i) => { const n = todos.filter((_, j) => j !== i); onChange(n[0] || "", n.slice(1)); };
+    const anadir = (t) => { if (!todos[0]) onChange(t, extra); else onChange(principal, [...extra, t]); };
+    return h("div", { "data-crm-vehs": String(todos.filter(Boolean).length) },
+      h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, todos.length > 1 ? `Vehículos (${todos.length})` : "Vehículo"),
+      h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+        todos.map((v, i) => h("div", { key: i, style: { display: "flex", gap: "6px", alignItems: "center" } },
+          h("input", { "aria-label": i ? `Vehículo ${i + 1}` : "Vehículo", value: v, onChange: (e) => setI(i, e.target.value), placeholder: "Modelo · matrícula", style: I }),
+          todos.length > 1 ? h("button", { type: "button", title: "Quitar este vehículo de la consulta", onClick: () => quitar(i), style: { ...btn(T, "s"), padding: "4px 10px" } }, "×") : null))),
+      h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px", alignItems: "center" } },
+        libres.map((t) => h("button", { key: t, type: "button", "data-crm-veh-add": t, onClick: () => anadir(t), style: { ...btn(T, "s"), fontSize: "12px" } }, "+ " + t)),
+        h("button", { type: "button", "data-crm-veh-add-otro": "1", onClick: () => onChange(principal, [...extra, ""]), style: { ...btn(T, "s"), fontSize: "12px", borderStyle: "dashed" } }, "+ Otro vehículo")));
+  }
+
   function PasarClienteReal({ T, caso, doc, onHecho, onCliente }) {
     const cli = caso.cliente;
     const [st, setSt] = useState(null);
@@ -1177,6 +1198,7 @@
     const [cerrando, setCerrando] = useState(false); const [cambiando, setCambiando] = useState(false); const [standbyAbierto, setStandbyAbierto] = useState(false); const [envioPend, setEnvioPend] = useState(null);
     const [d, setD] = useState({});
     useEffect(() => { setD({ proxima_accion: caso.proxima_accion || "", responsable: caso.responsable || "", fecha_limite: toLocalInput(caso.fecha_limite), oferta_bc: caso.oferta_bc || "", pedido_bc: caso.pedido_bc || "", factura_bc: caso.factura_bc || "", senal_importe: caso.senal_importe ?? "",
+      vehiculos_extra: Array.isArray(caso.vehiculos_extra) ? caso.vehiculos_extra : [],
       garantia_fabricante: caso.garantia_fabricante || "", garantia_reclamacion: caso.garantia_reclamacion || "", garantia_cubre: caso.garantia_cubre || "", garantia_no_cubre: caso.garantia_no_cubre || "", piezas_previstas: caso.piezas_previstas || "", cita_at: toLocalInput(caso.cita_at), vehiculo: caso.vehiculo || "", tipo: caso.tipo || "", canal: caso.canal || "", consulta: caso.consulta || "" }); }, [caso.id, caso.updated_at]);
     const cargarEv = async () => { const { data } = await sb().from("crm_eventos").select("*").eq("caso_id", caso.id).order("at", { ascending: false }).limit(300); setEv((data || []).filter((e) => !BITACORA.includes(e.tipo))); };
     useEffect(() => { cargarEv(); }, [caso.id, caso.updated_at]);
@@ -1210,6 +1232,8 @@
       const map = { proxima_accion: (v) => v || null, responsable: (v) => v || null, fecha_limite: fromLocalInput, oferta_bc: (v) => norm(v) || null, pedido_bc: (v) => norm(v) || null, factura_bc: (v) => norm(v) || null, senal_importe: (v) => (v === "" ? null : Number(String(v).replace(",", "."))),
         garantia_fabricante: (v) => v || null, garantia_reclamacion: (v) => v || null, garantia_cubre: (v) => v || null, garantia_no_cubre: (v) => v || null, piezas_previstas: (v) => v || null, cita_at: fromLocalInput, vehiculo: (v) => v || null, tipo: (v) => v || null, canal: (v) => v || null, consulta: (v) => (String(v || "").trim() || null) };
       Object.keys(map).forEach((k) => { const v = map[k](d[k]); const old = caso[k] == null ? null : caso[k]; const same = /_at$|fecha_limite/.test(k) ? (v ? Math.floor(new Date(v).getTime() / 6e4) : null) === (old ? Math.floor(new Date(old).getTime() / 6e4) : null) : String(v ?? "") === String(old ?? ""); if (!same) p[k] = v; });
+      const ex = (d.vehiculos_extra || []).map((x) => String(x || "").trim()).filter(Boolean);
+      if (JSON.stringify(ex) !== JSON.stringify(Array.isArray(caso.vehiculos_extra) ? caso.vehiculos_extra : [])) p.vehiculos_extra = ex;
       if (!Object.keys(p).length) { setMsg("No hay cambios."); return; }
       const aGar = p.tipo && tieneGar(p.tipo) && !tieneGar(caso.tipo) && !est(caso.estado).fin;
       guardar(p, aGar ? "Guardado. Pasa el caso a Garantías con el botón de la caja Garantía." : "Guardado.");
@@ -1361,7 +1385,7 @@
           h("span", { style: { fontSize: "12px", color: T.inkSoft, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".06em" } }, `Caso · ${lblTipos(caso.tipo)}${caso.rama && caso.rama !== "garantia" ? " · rama " + caso.rama : ""}`),
           h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft, lineHeight: 1 } }, "×")),
         h("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px" } }, h("button", { onClick: () => onCliente(caso.cliente_id), style: { border: "none", background: "transparent", padding: 0, textAlign: "left", cursor: "pointer", fontFamily: F.display, fontSize: "24px", fontWeight: 800, color: T.ink } }, nombreCli(caso.cliente), " ", h("span", { style: { fontSize: "13px", color: T.rust, fontWeight: 700 } }, "ficha →")), h(ChipCli, { c: caso.cliente })),
-        h("div", { style: { fontSize: "13.5px", color: T.inkSoft } }, `${caso.vehiculo || "Sin vehículo"} · entró por ${lbl(CANALES, caso.canal).toLowerCase()} el ${fFecha(caso.created_at)}`),
+        h("div", { style: { fontSize: "13.5px", color: T.inkSoft } }, `${vehsCaso(caso) || "Sin vehículo"} · entró por ${lbl(CANALES, caso.canal).toLowerCase()} el ${fFecha(caso.created_at)}`),
         caso.consulta ? h("div", { style: { fontSize: "13.5px", background: T.bg, borderRadius: "8px", padding: "8px 10px", marginTop: "4px", whiteSpace: "pre-wrap" } }, caso.consulta) : null),
       h("div", { style: { padding: "16px 20px 40px", display: "flex", flexDirection: "column", gap: "14px" } },
         h(Box, { T }, h(Lbl, { T }, "Recorrido"),
@@ -1494,7 +1518,8 @@
             h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Tipo"), h(SegMulti, { T, opts: TIPOS, value: d.tipo, onChange: (v) => setD((x) => ({ ...x, tipo: v })) })),
             h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Canal de entrada"), h(Seg, { T, opts: CANALES, value: d.canal, onChange: (v) => setD((x) => ({ ...x, canal: v })) })),
             h(Field, { T, label: "Consulta" }, h("textarea", { rows: 3, value: d.consulta || "", onChange: set("consulta"), style: { ...I, resize: "vertical" } })),
-            h(Field, { T, label: "Vehículo" }, h("input", { value: d.vehiculo, onChange: set("vehiculo"), style: I })),
+            h(VehiculosCaso, { T, I, cliente: caso.cliente, principal: d.vehiculo || "", extra: d.vehiculos_extra || [],
+              onChange: (pr, ex) => setD((x) => ({ ...x, vehiculo: pr, vehiculos_extra: ex })) }),
             (d.tipo || caso.tipo) !== caso.tipo ? h("div", { style: { fontSize: "12px", color: T.warn } }, "Pulsa “Guardar cambios” para aplicar el cambio de tipo. Queda registrado en el historial.") : null)),
         s.gar ? null : h(Box, { T }, h(Lbl, { T }, "Piezas y cita"),
           h("div", { style: { display: "grid", gridTemplateColumns: "1fr", gap: "8px" } },
@@ -1693,7 +1718,7 @@
           h("div", { style: { flex: "999 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: "14px" } },
             h(Box, { T }, h(Lbl, { T }, `Casos (${susCasos.length})`),
               susCasos.length ? susCasos.map((x) => h("button", { key: x.id, onClick: () => onCaso(x.id), style: { display: "flex", width: "100%", justifyContent: "space-between", gap: "8px", alignItems: "center", padding: "8px 0", border: "none", borderTop: `1px solid ${T.border}`, background: "transparent", cursor: "pointer", fontFamily: "inherit", color: T.ink, textAlign: "left" } },
-                h("span", null, h("b", null, lblTipos(x.tipo)), h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `${fFecha(x.created_at)} · ${x.vehiculo || "—"}`)), h(Chip, { c: est(x.estado).c }, est(x.estado).l)))
+                h("span", null, h("b", null, lblTipos(x.tipo)), h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `${fFecha(x.created_at)} · ${vehsCaso(x) || "—"}`)), h(Chip, { c: est(x.estado).c }, est(x.estado).l)))
                 : h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Sin casos abiertos.")),
             gars.length ? h(Box, { T, tone: "violeta" }, h(Lbl, { T }, `Garantías (${gars.length})`),
               gars.map((g) => h("button", { key: g.id, onClick: () => abrirExpediente(g.id), style: { display: "flex", width: "100%", justifyContent: "space-between", gap: "8px", alignItems: "center", padding: "8px 0", border: "none", borderTop: `1px solid ${T.border}`, background: "transparent", cursor: "pointer", fontFamily: "inherit", color: T.ink, textAlign: "left" } },
@@ -1720,7 +1745,10 @@
     const [sel, setSel] = useState(inicial.cliente ? { tipo: "crm", c: inicial.cliente } : inicial.bc ? { tipo: "bc", bc: inicial.bc } : null);
     const [cli, setCli] = useState({ nombre: "", apellidos: "", telefono: "", email: "", nif: "", direccion: "", ciudad: "", provincia: "", cp: "" });
     const [veh, setVeh] = useState({ modelo: "", matricula: "", bastidor: "" });
-    const [vehSel, setVehSel] = useState(null); // índice de un vehículo ya existente
+    const [vehSels, setVehSels] = useState([]); // índices de los vehículos ya existentes elegidos (el primero es el principal)
+    const vehSel = vehSels.length ? vehSels[0] : null;
+    const setVehSel = (i) => setVehSels(i == null ? [] : [i]);
+    const [otroVeh, setOtroVeh] = useState(false); // además de los elegidos, uno nuevo escrito a mano
     const [vehBC, setVehBC] = useState([]);
     const [k, setK] = useState({ canal: "telefono", tipo: inicial.tipo || "reparacion", consulta: "", proxima_accion: "Responder al cliente", responsable: "", fecha_limite: toLocalInput(manana.toISOString()) });
     const [err, setErr] = useState(""); const [guardando, setGuardando] = useState(false);
@@ -1730,7 +1758,7 @@
     useEffect(() => { clearTimeout(t.current); if (sel || qSafe(q).length < 2) { setRes([]); return; } t.current = setTimeout(async () => { try { setRes(await buscarClientes(q)); } catch (e) {} }, 300); }, [q, sel]);
     const noBC = sel ? (sel.tipo === "crm" ? sel.c.bc_no : sel.bc.no) : null;
     const cargarVehBC = async () => { if (!noBC) return; const r = await sb().from("bc_productos_servicio").select("*").eq("cliente_no", noBC).eq("activo", true); setVehBC(r.data || []); };
-    useEffect(() => { setVehSel(null); setVehBC([]); cargarVehBC(); }, [sel]);
+    useEffect(() => { setVehSel(null); setOtroVeh(false); setVehBC([]); cargarVehBC(); }, [sel]);
     // Aviso de duplicados: lo que ya hay abierto de este cliente o de este vehículo
     const [abCli, setAbCli] = useState([]); const [abVeh, setAbVeh] = useState([]);
     useEffect(() => { let vivo = true; setAbCli([]);
@@ -1781,15 +1809,17 @@
           const ins = await sb().from("crm_clientes").insert(row).select("*").single(); if (ins.error) throw ins.error; cliente = ins.data;
         }
         if (cliente.tipo_cliente !== tipoCli) { const up = await sb().from("crm_clientes").update({ tipo_cliente: tipoCli }).eq("id", cliente.id).select("*").single(); if (!up.error) cliente = up.data; }
-        let elegido = vehSel != null ? vehExistentes[vehSel] : null;
-        if (!elegido && veh.modelo.trim()) { elegido = { modelo: veh.modelo.trim(), matricula: normMat(veh.matricula), bastidor: normMat(veh.bastidor) }; Object.keys(elegido).forEach((f) => { if (!elegido[f]) delete elegido[f]; }); }
+        const elegidos = vehSels.map((i) => vehExistentes[i]).filter(Boolean);
+        if ((!elegidos.length || otroVeh) && veh.modelo.trim()) { const nv = { modelo: veh.modelo.trim(), matricula: normMat(veh.matricula), bastidor: normMat(veh.bastidor) }; Object.keys(nv).forEach((f) => { if (!nv[f]) delete nv[f]; }); elegidos.push(nv); }
+        const elegido = elegidos[0] || null;
         let nuevoVeh = false;
-        if (elegido) {
+        if (elegidos.length) {
           const vs = (Array.isArray(cliente.vehiculos) ? cliente.vehiculos : []).map(asVeh);
-          if (!vs.some((x) => mismoVeh(x, elegido))) { const up = await sb().from("crm_clientes").update({ vehiculos: [...vs, elegido] }).eq("id", cliente.id); if (up.error) throw up.error; nuevoVeh = !elegido.bc_ps; }
+          const faltan = elegidos.filter((e) => !vs.some((x) => mismoVeh(x, e)));
+          if (faltan.length) { const up = await sb().from("crm_clientes").update({ vehiculos: [...vs, ...faltan] }).eq("id", cliente.id); if (up.error) throw up.error; nuevoVeh = faltan.some((e) => !e.bc_ps); }
         }
         if (nuevoVeh && cliente.bc_no) enviarABC(cliente.id, false).catch(() => {}); // crea el producto de servicio en BC en segundo plano
-        const ins = await sb().from("crm_casos").insert({ cliente_id: cliente.id, vehiculo: elegido ? vehTxt(elegido) : null, canal: k.canal, tipo: k.tipo || "otro", consulta: k.consulta.trim(), estado: "pendiente_respuesta", rama: tieneGar(k.tipo) ? "garantia" : null,
+        const ins = await sb().from("crm_casos").insert({ cliente_id: cliente.id, vehiculo: elegido ? vehTxt(elegido) : null, vehiculos_extra: elegidos.slice(1).map((e) => vehTxt(e)).filter(Boolean), canal: k.canal, tipo: k.tipo || "otro", consulta: k.consulta.trim(), estado: "pendiente_respuesta", rama: tieneGar(k.tipo) ? "garantia" : null,
           proxima_accion: null, responsable: k.responsable || null, fecha_limite: null }).select("*, cliente:crm_clientes(*)").single();
         if (ins.error) throw ins.error;
         if (tieneGar(k.tipo)) { const r = await pasarAGarantias(ins.data); await guardarFotoDoc(ins.data, r.gid); onCreated(r.caso, r.gid); return; }
@@ -1827,9 +1857,10 @@
         h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px", display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } }, "Vehículo",
             noBC ? h("span", { style: { fontWeight: 600, display: "inline-flex", gap: "6px", alignItems: "center" } }, "¿Falta alguno que está en BC?", h(BotonSyncBC, { T, small: true, onDone: cargarVehBC })) : null),
           vehExistentes.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "8px" } },
-            vehExistentes.map((v, i) => h("button", { key: i, type: "button", onClick: () => setVehSel(vehSel === i ? null : i), style: { ...btn(T, "s"), background: vehSel === i ? T.ink : T.surface, color: vehSel === i ? T.bg : T.ink } }, vehTxt(v) || v.modelo)),
-            h("button", { type: "button", onClick: () => setVehSel(null), style: { ...btn(T, "s"), borderStyle: "dashed", background: vehSel == null ? T.bgAlt : T.surface } }, "Otro vehículo")) : null,
-          vehSel == null ? h("div", { style: { display: "grid", gridTemplateColumns: "1.3fr 1fr 1.3fr", gap: "8px" } },
+            vehExistentes.map((v, i) => { const on = vehSels.includes(i); return h("button", { key: i, type: "button", "data-crm-nueva-veh": i, title: "Puedes elegir más de uno", onClick: () => setVehSels((xs) => (xs.includes(i) ? xs.filter((y) => y !== i) : [...xs, i])), style: { ...btn(T, "s"), background: on ? T.ink : T.surface, color: on ? T.bg : T.ink } }, (on ? "✓ " : "") + (vehTxt(v) || v.modelo)); }),
+            h("button", { type: "button", "data-crm-nueva-veh-otro": "1", onClick: () => (vehSels.length ? setOtroVeh((o) => !o) : null), style: { ...btn(T, "s"), borderStyle: "dashed", background: !vehSels.length || otroVeh ? T.bgAlt : T.surface } }, vehSels.length ? (otroVeh ? "✓ Y otro vehículo nuevo" : "+ Y otro vehículo nuevo") : "Otro vehículo")) : null,
+          vehExistentes.length > 1 ? h("div", { style: { fontSize: "11.5px", color: T.inkSoft, margin: "-4px 0 6px" } }, "Si la consulta es de varios vehículos, márcalos todos.") : null,
+          vehSel == null || otroVeh ? h("div", { style: { display: "grid", gridTemplateColumns: "1.3fr 1fr 1.3fr", gap: "8px" } },
             h("input", { value: veh.modelo, onChange: (e) => setVeh((x) => ({ ...x, modelo: e.target.value })), placeholder: "Modelo", "aria-label": "Modelo", style: I }),
             h("input", { value: veh.matricula, onChange: (e) => setVeh((x) => ({ ...x, matricula: e.target.value })), placeholder: "Matrícula", "aria-label": "Matrícula", style: I }),
             h("input", { value: veh.bastidor, onChange: (e) => setVeh((x) => ({ ...x, bastidor: e.target.value })), placeholder: "Bastidor (opcional)", "aria-label": "Bastidor", style: I })) : null),
