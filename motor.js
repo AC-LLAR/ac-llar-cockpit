@@ -1767,16 +1767,16 @@ const inicioOT =
     letterSpacing: "0"
   } }, "\xB7 ", count))), action);
   const TABS = [
-    { id: "today", label: "Hoy", icon: Sparkles, ready: true },
-    { id: "fleet", label: "Flota", icon: Truck, ready: true },
-    { id: "agenda", label: "Agenda", icon: Calendar, ready: true },
-    { id: "calendario", label: "Calendario", icon: Calendar, ready: true },
-    { id: "quantifier", label: "Cuantificaci\xF3n", icon: FileText, ready: true },
-    { id: "deposits", label: "Fianzas", icon: Coins, ready: true },
-    { id: "recambios", label: "Recambios", icon: Wrench, ready: true },
-    { id: "buscador", label: "Buscador", icon: Search, ready: true },
+    { id: "today", label: "HOY", icon: Sparkles, ready: true },
+    { id: "fleet", label: "FLOTA", icon: Truck, ready: true },
+    { id: "agenda", label: "AGENDA", icon: Calendar, ready: true },
+    { id: "calendario", label: "CALENDARIO", icon: Calendar, ready: true },
+    { id: "quantifier", label: "CUANTIFICACI\xD3N", icon: FileText, ready: true },
+    { id: "deposits", label: "FIANZAS", icon: Coins, ready: true },
+    { id: "recambios", label: "RECAMBIOS", icon: Wrench, ready: true },
+    { id: "buscador", label: "BUSCADOR", icon: Search, ready: true },
     // 05/12/2026: quitada la pestaña «Campa por voz» (no se usaba); el código de VozCampaView sigue en el archivo.
-    { id: "stats", label: "Estad\xEDsticas", icon: BarChart3, ready: true }
+    { id: "stats", label: "ESTAD\xCDSTICAS", icon: BarChart3, ready: true }
   ];
   // Atajo de teclado de cada pestaña (la inicial; Fianzas = X y Campa por voz = V para no repetir).
   const TAB_TECLAS = { H: "today", F: "fleet", A: "agenda", C: "quantifier", X: "deposits", R: "recambios", B: "buscador", E: "stats" };
@@ -2740,7 +2740,7 @@ const inicioOT =
         style: { cursor: "pointer", padding: "8px 18px", borderRadius: "10px", border: `1px solid ${on ? T.ink : T.border}`, background: on ? T.ink : T.surface, color: on ? T.bg : T.inkSoft, fontFamily: F.body, fontSize: "12.5px", fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", transition: "all 120ms" } }, g.label); })));
   // Pestañas del grupo TALLER. "Casos" (id clientes) = CRM de taller (taller-crm.js → window.AcllarCRM);
   // "Garantías" = expedientes de garantía/chasis (taller-garantias.js → window.AcllarGarantias).
-  const TALLER_TABS = [{ id: "clientes", label: "CASOS" }, { id: "calendario", label: "CALENDARIO" }, { id: "garantias", label: "GARANT\xCDAS" }, { id: "montajes", label: "EXPEDIENTES NUEVOS" }, { id: "fuera", label: "FUERA DE TALLER" }];
+  const TALLER_TABS = [{ id: "clientes", label: "CASOS" }, { id: "calendario", label: "CALENDARIO" }, { id: "garantias", label: "GARANT\xCDAS" }, { id: "montajes", label: "VEH\xCDCULOS NUEVOS" }, { id: "fuera", label: "FUERA DE TALLER" }];
   const TallerView = ({ flota }) => {
     const rolT = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
     const TABS = TALLER_TABS.filter((t) => t.id !== "fuera" || rolT !== "comercial"); // comercial: sin FUERA DE TALLER
@@ -3007,10 +3007,10 @@ const inicioOT =
   }
   const ROLES_CUENTA = [
     { id: "taller", label: "Administrador/Taller", desc: "ve todo: Alquiler, Taller y app de revisiones (sin copias de seguridad ni cuentas)" },
-    { id: "comercial", label: "Comercial", desc: "solo Casos, Calendario, Garantías y Expedientes nuevos" },
+    { id: "comercial", label: "Comercial", desc: "solo Casos, Calendario, Garantías y Vehículos nuevos" },
     { id: "alquiler", label: "Alquiler", desc: "solo la pestaña Alquiler y la app de revisiones; sin Taller ni avisos de mantenimiento" },
   ];
-  const ROL_TXT = { taller: "Administrador/Taller: lo ve todo (Alquiler, Taller y app de revisiones).", comercial: "Comercial: solo Casos, Calendario, Garantías y Expedientes nuevos.", alquiler: "Alquiler: solo la pestaña Alquiler y la app de revisiones." };
+  const ROL_TXT = { taller: "Administrador/Taller: lo ve todo (Alquiler, Taller y app de revisiones).", comercial: "Comercial: solo Casos, Calendario, Garantías y Vehículos nuevos.", alquiler: "Alquiler: solo la pestaña Alquiler y la app de revisiones." };
   function CuentasModal({ onClose }) {
     const C = window.acllarCloud || {};
     const [lista, setLista] = React.useState(null);
