@@ -30,7 +30,10 @@
   const FASES = ["Señado", "Montaje", "Comprobaciones", "Limpieza", "Listo", "Entregado"];
   const COLUMNAS = [["senado", "Señados"], ["pagado", "Pagados · por montar"], ["en_montaje", "En montaje"], ["comp", "Comprobaciones"], ["limpieza", "Limpieza"], ["listo", "Listos para entregar"]];
   const COMP_TIPO = { mecanico: "Mecánico", jefe: "Jefe de taller", comercial: "Comercial" };
-  const PIEZA = [["no_necesita", "Sin pieza"], ["por_pedir", "Pieza por pedir"], ["pedida", "Pieza pedida"], ["recibida", "Pieza recibida"]];
+  // Estado de la pieza de cada extra (valores de la base de datos → lo que se ve). Los extras entran en SIN STOCK.
+  // «no_necesita» solo para certificados (oficina), lavadero e incidencias sin pieza.
+  const PIEZA = [["por_pedir", "SIN STOCK"], ["pedida", "YA PEDIDO"], ["recibida", "EN STOCK"], ["no_necesita", "—"]];
+  const PIEZA_SEL = PIEZA.slice(0, 3);
   const CHECKLIST = [
     "Agua: bomba, depósitos y grifos sin fugas", "Boiler / agua caliente", "Gas: estanqueidad, cocina y horno", "Calefacción",
     "Nevera (12 V / 230 V / gas)", "Batería de servicio y cargador", "Instalación 12 V: luces y panel de control", "Instalación 230 V: enchufes y toma exterior",
@@ -53,9 +56,11 @@
   const LAVADERO = ["BLQ0002", "BLQ0004", "KIT2SALIDA", "PACK1"]; // placas de matrícula + kit emergencia + alfombrilla · calzos + cable de luz + adaptador + bote de químico
   const esLav = (x) => (!!x.codigo && LAVADERO.includes(String(x.codigo).toUpperCase().replace(/\s/g, "")))
     || /PLACAS[\s-]*MATR.*KIT\s*EMERG/i.test(x.descripcion || "") || /CALZOS.*CABLE\s*(DE\s*)?LUZ/i.test(x.descripcion || "");
+  // Certificados (gas, homologación…): se hacen en OFICINA antes del montaje, no llevan pieza ni cuentan para el montaje.
+  const esOfi = (x) => /^CERT/i.test(String(x.codigo || "").replace(/\s/g, "")) || /^CERTIFICADO\b/i.test(String(x.descripcion || "").trim());
   function progreso(xs) {
     const lav = xs.filter((x) => x.estado === "activo" && esLav(x));
-    const act = xs.filter((x) => x.estado === "activo" && !esLav(x)), mont = act.filter((x) => x.montado_at);
+    const act = xs.filter((x) => x.estado === "activo" && !esLav(x) && !esOfi(x)), mont = act.filter((x) => x.montado_at);
     const desm = xs.filter((x) => x.estado === "desmontar");
     return { total: act.length, montados: mont.length, desmontar: desm.length, pendientes: act.length - mont.length + desm.length,
       lavTotal: lav.length, lavPend: lav.filter((x) => !x.montado_at).length,
@@ -133,8 +138,8 @@
     if (d != null && m.estado !== "listo") { if (d < 0) out.push({ c: "rojo", t: `Entrega vencida hace ${-d} d` }); else if (d <= 5) out.push({ c: "ambar", t: d === 0 ? "Se entrega hoy" : `Entrega en ${d} d` }); }
     if (m.montaje_sin_pagar && !m.pagado_at) out.push({ c: "rojo", t: "Montando sin pagar" });
     if (String(m.errores_fabrica || "").trim()) out.push({ c: "ambar", t: "Errores de fábrica" });
-    if (p.porPedir) out.push({ c: m.estado === "senado" ? "gris" : "ambar", t: `${p.porPedir} pieza${p.porPedir > 1 ? "s" : ""} por pedir` });
-    if (p.pedidas && ["pagado", "en_montaje"].includes(m.estado)) out.push({ c: "ambar", t: `${p.pedidas} pieza${p.pedidas > 1 ? "s" : ""} sin llegar` });
+    if (p.porPedir) out.push({ c: m.estado === "senado" ? "gris" : "ambar", t: `${p.porPedir} sin stock (hay que pedir)` });
+    if (p.pedidas && ["pagado", "en_montaje"].includes(m.estado)) out.push({ c: "ambar", t: `${p.pedidas} ya pedid${p.pedidas > 1 ? "as" : "a"}, sin llegar` });
     const nuevos = xs.filter((x) => x.estado === "activo" && !x.montado_at && esNuevo(m, x, xs)).length;
     if (nuevos && m.estado !== "senado") out.push({ c: "violeta", t: `${nuevos} extra${nuevos > 1 ? "s" : ""} añadido${nuevos > 1 ? "s" : ""} después` });
     if (p.desmontar) out.push({ c: "rojo", t: `${p.desmontar} por desmontar` });
@@ -276,7 +281,7 @@
           fecha_senal: d.fecha_senal || null, fecha_entrega: d.fecha_entrega || null }).select("*").single();
         if (m.error) throw m.error;
         const lineas = d.extras.split("\n").map((x) => x.trim()).filter(Boolean);
-        if (lineas.length) { const r = await sb().from("montaje_extras").insert(lineas.map((x, i) => ({ montaje_id: m.data.id, descripcion: x, orden: i }))); if (r.error) throw r.error; }
+        if (lineas.length) { const r = await sb().from("montaje_extras").insert(lineas.map((x, i) => ({ montaje_id: m.data.id, descripcion: x, orden: i, pieza: esOfi({ descripcion: x }) || esLav({ descripcion: x }) ? "no_necesita" : "por_pedir" }))); if (r.error) throw r.error; }
         onCreated(m.data);
       } catch (e) { setErr("No se pudo crear: " + (e.message || e)); setGuardando(false); }
     };
@@ -360,7 +365,7 @@
     const [m, setM] = useState(null); const [xs, setXs] = useState([]); const [comps, setComps] = useState([]); const [ev, setEv] = useState([]);
     const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(false); const [bitKey, setBitKey] = useState(0);
     const [montando, setMontando] = useState(null); const [desmontando, setDesmontando] = useState(null);
-    const [nx, setNx] = useState({ descripcion: "", cantidad: "1", pieza: "no_necesita" });
+    const [nx, setNx] = useState({ descripcion: "", cantidad: "1", pieza: "por_pedir" });
     const [d, setD] = useState({}); const [panel, setPanel] = useState(null); const [motivo, setMotivo] = useState(""); const [destino, setDestino] = useState("");
     const [limp, setLimp] = useState({ interior: "", exterior: "" });
     const [lavPor, setLavPor] = useState({}); // extras de lavadero: { [id]: "quién" } mientras se marca
@@ -393,7 +398,7 @@
       setTrab(true);
       const { error } = await sb().from("montaje_extras").insert({ montaje_id: m.id, descripcion: nx.descripcion.trim(), cantidad: Number(String(nx.cantidad).replace(",", ".")) || 1, pieza: nx.pieza, orden: xs.length });
       if (error) setMsg("No se pudo añadir: " + error.message);
-      else { await volverSiHaceFalta(`se añadió “${nx.descripcion.trim()}”`); setNx({ descripcion: "", cantidad: "1", pieza: "no_necesita" }); }
+      else { await volverSiHaceFalta(`se añadió “${nx.descripcion.trim()}”`); setNx({ descripcion: "", cantidad: "1", pieza: "por_pedir" }); }
       setTrab(false); await cargar(); onChanged && onChanged();
     };
     const quitar = async (x) => {
@@ -430,8 +435,11 @@
       upd(patch, "Guardado.");
     };
     const activosTodos = xs.filter((x) => x.estado === "activo" || x.estado === "desmontar");
-    const activos = activosTodos.filter((x) => !(x.estado === "activo" && esLav(x)));
+    const activos = activosTodos.filter((x) => !(x.estado === "activo" && (esLav(x) || esOfi(x))));
     const deLavadero = activosTodos.filter((x) => x.estado === "activo" && esLav(x));
+    const deOficina = activosTodos.filter((x) => x.estado === "activo" && esOfi(x));
+    const marcarOfi = async (x) => { const yo = (window.acllarCloud && window.acllarCloud.usuario && window.acllarCloud.usuario()) || ""; const nom = (U.quien ? U.quien(yo) : String(yo).split("@")[0]) || "Oficina";
+      await updX(x.id, { montado_at: new Date().toISOString(), mecanicos: [nom] }); await cargar(); onChanged && onChanged(); };
     const puedeLav = ["limpieza", "listo"].includes(m.estado);
     const marcarLav = async (x, por) => {
       await updX(x.id, { montado_at: new Date().toISOString(), mecanicos: [por] }); setLavPor((o) => ({ ...o, [x.id]: undefined }));
@@ -519,7 +527,7 @@
                 esNuevo(m, x, xs) && x.origen !== "incidencia" ? h(Chip, { c: "violeta", style: { marginLeft: "6px" } }, `Añadido ${fFecha(x.created_at)} · ${quien(x.created_by)}`) : null,
                 x.montado_at ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `Montado por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
               h("td", { style: { ...td, width: "150px" } }, x.montado_at || x.estado !== "activo" ? (x.pieza !== "no_necesita" ? h("span", { style: { fontSize: "12px", color: T.inkSoft } }, (PIEZA.find((q) => q[0] === x.pieza) || ["", ""])[1]) : null)
-                : h("select", { value: x.pieza, disabled: s.fin, "aria-label": `Pieza: ${x.descripcion}`, onChange: async (e) => { await updX(x.id, { pieza: e.target.value }); cargar(); onChanged && onChanged(); }, style: { ...I, padding: "4px 6px", fontSize: "12.5px", borderColor: x.pieza === "por_pedir" ? CH.ambar.bd : x.pieza === "pedida" ? CH.azul.bd : T.borderHi } }, PIEZA.map(([k, l]) => h("option", { key: k, value: k }, l)))),
+                : h("select", { value: x.pieza, disabled: s.fin, "aria-label": `Pieza: ${x.descripcion}`, "data-vn-pieza": x.descripcion, onChange: async (e) => { await updX(x.id, { pieza: e.target.value }); cargar(); onChanged && onChanged(); }, style: { ...I, padding: "4px 6px", fontSize: "12.5px", borderColor: x.pieza === "por_pedir" ? CH.ambar.bd : x.pieza === "pedida" ? CH.azul.bd : x.pieza === "recibida" ? CH.verde.bd : T.borderHi } }, (x.pieza === "no_necesita" ? PIEZA : PIEZA_SEL).map(([k, l]) => h("option", { key: k, value: k }, l)))),
               h("td", { style: { ...td, width: "250px", textAlign: "right", whiteSpace: "nowrap" } }, s.fin ? (x.montado_at ? h(Chip, { c: "verde" }, "✓ MONTADO") : null) : x.estado === "desmontar"
                 ? h("button", { "data-vn-desmontado": x.descripcion, onClick: () => setDesmontando(x.id), style: { ...btn(T, "s"), fontSize: "11.5px" } }, "Desmontado")
                 : h(React.Fragment, null,
@@ -529,6 +537,17 @@
                     h("button", { "data-vn-quitar": x.descripcion, onClick: () => quitar(x), style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar")))),
             montando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], onOk: (mecs) => marcarMontado(x, mecs), onCancel: () => setMontando(null) }))) : null,
             desmontando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], ok: "Marcar desmontado", onOk: (mecs) => marcarDesmontado(x, mecs), onCancel: () => setDesmontando(null) }))) : null)))) : h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Sin extras."),
+          deOficina.length ? h("div", { "data-vn-oficina": String(deOficina.length), style: { marginTop: "12px", border: `1px dashed ${CH.violeta ? CH.violeta.bd : T.border}`, background: CH.violeta ? CH.violeta.bg : T.bg, borderRadius: "10px", padding: "8px 10px" } },
+            h("div", { style: { fontSize: "12px", fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: CH.violeta ? CH.violeta.fg : T.inkSoft, marginBottom: "4px" } }, `Se hacen en OFICINA, antes del montaje (${deOficina.filter((x) => x.montado_at).length}/${deOficina.length})`),
+            h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "4px" } }, "No llevan pieza ni cuentan para el montaje."),
+            deOficina.map((x) => h("div", { key: x.id, "data-vn-ofi-extra": x.descripcion, style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", padding: "6px 0", borderTop: `1px solid ${CH.violeta ? CH.violeta.bd : T.border}` } },
+              h("div", { style: { flex: "1 1 260px" } }, x.codigo ? h("span", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "11.5px", color: T.inkSoft, marginRight: "6px" } }, x.codigo) : null,
+                h("span", { style: { fontWeight: 700 } }, x.descripcion),
+                x.montado_at ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `Hecho por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
+              s.fin ? (x.montado_at ? h(Chip, { c: "verde" }, "✓ HECHO") : null)
+                : x.montado_at ? h("span", { "data-vn-ofi-ok": x.descripcion, title: "Pulsa para desmarcar", onClick: () => desmarcar(x), style: { cursor: "pointer" } }, h(Chip, { c: "verde" }, "✓ HECHO EN OFICINA"))
+                : h("button", { "data-vn-ofi-hecho": x.descripcion, disabled: trab, onClick: () => marcarOfi(x), style: { ...btn(T, "p"), fontSize: "11.5px", background: CH.verde.fg, borderColor: CH.verde.fg } }, "✓ HECHO EN OFICINA"),
+              !s.fin ? h("button", { onClick: () => quitar(x), style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar") : null))) : null,
           deLavadero.length ? h("div", { "data-vn-lavadero": String(deLavadero.length), style: { marginTop: "12px", border: `1px dashed ${CH.azul.bd}`, background: CH.azul.bg, borderRadius: "10px", padding: "8px 10px" } },
             h("div", { style: { fontSize: "12px", fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: CH.azul.fg, marginBottom: "4px" } }, `Se hacen en LAVADERO, en la etapa de limpieza (${deLavadero.filter((x) => x.montado_at).length}/${deLavadero.length})`),
             !puedeLav && !s.fin ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "4px" } }, "No cuentan para terminar el montaje: se marcan cuando el vehículo llegue a limpieza.") : null,
@@ -550,7 +569,7 @@
           !s.fin ? h("div", { style: { display: "grid", gridTemplateColumns: "1fr 70px 150px auto", gap: "6px", marginTop: "10px" } },
             h("input", { value: nx.descripcion, onChange: (e) => setNx((o) => ({ ...o, descripcion: e.target.value })), onKeyDown: (e) => { if (e.key === "Enter") addExtra(); }, placeholder: "Nuevo extra (p. ej. Portabicis Thule)", "aria-label": "Nuevo extra", style: I }),
             h("input", { value: nx.cantidad, onChange: (e) => setNx((o) => ({ ...o, cantidad: e.target.value })), inputMode: "decimal", "aria-label": "Cantidad del extra", style: I }),
-            h("select", { value: nx.pieza, onChange: (e) => setNx((o) => ({ ...o, pieza: e.target.value })), "aria-label": "Pieza del extra", style: I }, PIEZA.slice(0, 3).map(([k, l]) => h("option", { key: k, value: k }, l))),
+            h("select", { value: nx.pieza, onChange: (e) => setNx((o) => ({ ...o, pieza: e.target.value })), "aria-label": "Pieza del extra", style: I }, PIEZA_SEL.map(([k, l]) => h("option", { key: k, value: k }, l))),
             h("button", { "data-vn-add-extra": "1", disabled: trab || !nx.descripcion.trim(), onClick: addExtra, style: btn(T, "p") }, "Añadir")) : null,
           fuera.length ? h("div", { style: { marginTop: "10px", fontSize: "12.5px", color: T.inkSoft } }, h("b", null, "Quitados / desmontados: "),
             fuera.map((x) => h("span", { key: x.id, style: { marginRight: "10px" } }, h("span", { style: { textDecoration: "line-through" } }, x.descripcion), x.estado === "desmontado" ? ` (desmontado por ${(x.desmontado_por || []).join(", ")} · ${fFecha(x.desmontado_at)})` : "",
