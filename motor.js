@@ -1775,11 +1775,11 @@ const inicioOT =
     { id: "deposits", label: "Fianzas", icon: Coins, ready: true },
     { id: "recambios", label: "Recambios", icon: Wrench, ready: true },
     { id: "buscador", label: "Buscador", icon: Search, ready: true },
-    { id: "voz", label: "Campa por voz", icon: Mic, ready: true },
+    // 05/12/2026: quitada la pestaña «Campa por voz» (no se usaba); el código de VozCampaView sigue en el archivo.
     { id: "stats", label: "Estad\xEDsticas", icon: BarChart3, ready: true }
   ];
   // Atajo de teclado de cada pestaña (la inicial; Fianzas = X y Campa por voz = V para no repetir).
-  const TAB_TECLAS = { H: "today", F: "fleet", A: "agenda", C: "quantifier", X: "deposits", R: "recambios", B: "buscador", V: "voz", E: "stats" };
+  const TAB_TECLAS = { H: "today", F: "fleet", A: "agenda", C: "quantifier", X: "deposits", R: "recambios", B: "buscador", E: "stats" };
   // Franja de mantenimiento: muy visible, en todas las pestañas (Alquiler y Taller).
   const MantBanner = ({ vehicles, onOpen }) => {
     const [abierto, setAbierto] = React.useState(false);
@@ -12681,7 +12681,7 @@ const parseOTDateTime = (value) => {
         document.documentElement.style.colorScheme = theme === "dark" ? "dark" : "light";
       } catch { }
     }, [theme]);
-const [activeTab, setActiveTab] = useState(() => { try { return /^#voz/.test(window.location.hash) ? "voz" : "today"; } catch (e) { return "today"; } });
+const [activeTab, setActiveTab] = useState("today");
     const [grupoGuardado, setGrupoState] = useState(() => { try { return localStorage.getItem("acllar_grupo") === "taller" ? "taller" : "alquiler"; } catch (e) { return "alquiler"; } });
     // Rol «alquiler»: solo el grupo Alquiler, sin Taller ni la franja de mantenimiento.
     const soloAlquiler = !!(window.acllarCloud && window.acllarCloud.rol && window.acllarCloud.rol() === "alquiler");
