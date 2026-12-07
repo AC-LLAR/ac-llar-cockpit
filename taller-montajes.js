@@ -383,7 +383,9 @@
     const resHuecos = vivas.reduce((t, c) => t + C.huecosDe({ ...c, estado: "programada" }), 0);
     const necHuecos = total ? Math.ceil(total / C.HORAS_CORTA) : null;
     const ultima = vivas.length ? C.keyD(new Date(vivas[vivas.length - 1].inicio)) : null;
-    const tarde = ultima && m.fecha_entrega && ultima > m.fecha_entrega;
+    // Ya montado (comprobaciones, limpieza, listo o entregado): las horas quedan como referencia de lo que llevó; no se reservan huecos
+    const montado = !["senado", "pagado", "en_montaje"].includes(m.estado);
+    const tarde = !montado && ultima && m.fecha_entrega && ultima > m.fecha_entrega;
     const guardarHoras = async () => { const x = horas === "" ? null : num(horas); if (horas !== "" && (x == null || x < 0)) { setMsg("Horas no válidas."); return; }
       const { error } = await sb().from("montajes").update({ horas_montaje: x }).eq("id", m.id); if (error) { setMsg("No se pudo guardar: " + error.message); return; } setMsg("Horas guardadas."); onChanged && onChanged(); };
     // formulario de un bloque
@@ -425,17 +427,18 @@
         c.estado === "programada" ? h("button", { "data-vn-bloque-anular": c.id, onClick: () => anular(c), style: { ...btn(T, "s"), padding: "2px 8px", fontSize: "12px", color: T.inkSoft } }, "Anular") : null); };
     const bq = f ? C.bloquesDe(f.mecanico) : [];
     return h(Box, { T }, h("div", { "data-vn-plan": "1" },
-      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h(Lbl, { T }, "Planificar montaje · huecos del taller"),
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h(Lbl, { T }, montado ? "Horas del montaje" : "Planificar montaje · huecos del taller"),
         h("button", { onClick: () => irA("calendario", { acllar_cal_ir: vivas.length ? vivas[0].inicio : new Date().toISOString() }), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Ver calendario →")),
       h("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginBottom: "8px" } },
-        h("label", { style: { fontSize: "13px", fontWeight: 700 } }, "Horas de montaje estimadas"),
+        h("label", { style: { fontSize: "13px", fontWeight: 700 } }, montado ? "Horas que llevó el montaje" : "Horas de montaje estimadas"),
         h("input", { type: "number", min: 0, step: 0.5, "aria-label": "Horas de montaje estimadas", "data-vn-horas": "1", value: horas, onChange: (e) => setHoras(e.target.value), placeholder: "p. ej. 24", style: { ...I, width: "90px" } }),
         String(horas) !== String(m.horas_montaje != null ? m.horas_montaje : "") ? h("button", { "data-vn-horas-ok": "1", onClick: guardarHoras, style: { ...btn(T, "s"), padding: "4px 10px" } }, "Guardar") : null,
-        total ? h("span", { "data-vn-plan-resumen": `${resHuecos}/${necHuecos}`, style: { fontSize: "13px", fontWeight: 700, color: resHuecos >= necHuecos ? T.ok : T.warn } },
+        montado ? h("span", { "data-vn-plan-montado": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, "Ya montado: quedan como referencia para estimar los próximos. No ocupan huecos.")
+        : total ? h("span", { "data-vn-plan-resumen": `${resHuecos}/${necHuecos}`, style: { fontSize: "13px", fontWeight: 700, color: resHuecos >= necHuecos ? T.ok : T.warn } },
           `Reservado: ${resHuecos} de ${necHuecos} huecos · ${fmtH(resH)} de ${fmtH(total)}`) : h("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Cada hueco son hasta 4 h de un mecánico.")),
-      total && resHuecos < necHuecos ? h("div", { style: { fontSize: "12.5px", color: T.warn, marginBottom: "6px" } }, `Faltan ${necHuecos - resHuecos} hueco${necHuecos - resHuecos > 1 ? "s" : ""} por reservar${m.fecha_entrega ? ` antes de la entrega (${fFecha(m.fecha_entrega)})` : ""}.`) : null,
+      !montado && total && resHuecos < necHuecos ? h("div", { style: { fontSize: "12.5px", color: T.warn, marginBottom: "6px" } }, `Faltan ${necHuecos - resHuecos} hueco${necHuecos - resHuecos > 1 ? "s" : ""} por reservar${m.fecha_entrega ? ` antes de la entrega (${fFecha(m.fecha_entrega)})` : ""}.`) : null,
       tarde ? h("div", { "data-vn-plan-tarde": "1", style: { fontSize: "12.5px", color: T.danger, marginBottom: "6px" } }, `⚠ Hay bloques después de la entrega comprometida (${fFecha(m.fecha_entrega)}).`) : null,
-      citas && citas.length ? h("div", null, citas.map(lin)) : citas ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Todavía no hay huecos reservados en el calendario.") : null,
+      citas && citas.length ? h("div", null, citas.map(lin)) : citas && !montado ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Todavía no hay huecos reservados en el calendario.") : null,
       f ? h("div", { "data-vn-plan-form": "1", style: { marginTop: "10px", background: T.bg, borderRadius: "10px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" } },
           h(Field, { T, label: "Día" }, h("input", { type: "date", "aria-label": "Día del bloque", value: f.fecha, onChange: (e) => fijar({ fecha: e.target.value }), style: { ...I, width: "auto" } })),
@@ -457,7 +460,7 @@
         h("div", { style: { display: "flex", gap: "8px" } },
           h("button", { "data-vn-plan-reservar": "1", disabled: trab, onClick: () => reservar(false), style: btn(T, "p") }, trab ? "Reservando…" : `Reservar ${fmtH(horasF || 0)} · ${(horasF || 0) > C.HORAS_CORTA ? 2 : 1} hueco${(horasF || 0) > C.HORAS_CORTA ? "s" : ""}`),
           h("button", { onClick: () => { setF(null); setAviso(null); }, style: btn(T) }, "Cancelar")))
-        : h("button", { "data-vn-plan-nuevo": "1", onClick: nuevo, style: { ...btn(T, "s"), marginTop: "8px", alignSelf: "flex-start" } }, "+ Reservar hueco"),
+        : montado ? null : h("button", { "data-vn-plan-nuevo": "1", onClick: nuevo, style: { ...btn(T, "s"), marginTop: "8px", alignSelf: "flex-start" } }, "+ Reservar hueco"),
       msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: /^No se|no válidas/.test(msg) ? T.danger : T.ok } }, msg) : null));
   }
 
@@ -611,7 +614,7 @@
               h("button", { onClick: async () => { await anotar(m, "Expediente reabierto."); upd({ estado: m.pagado_at ? "en_montaje" : "senado", motivo_cierre: null }, "Reabierto."); }, style: btn(T, "s") }, "Reabrir")),
           msg ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: /^No se|Indica/.test(msg) ? T.danger : T.ok } }, msg) : null),
 
-        !s.fin ? h(PlanMontaje, { T, m, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
+        m.estado !== "cancelado" ? h(PlanMontaje, { T, m, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
 
         h(ErroresFabrica, { T, m, upd, trab }),
 
