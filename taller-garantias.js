@@ -211,9 +211,10 @@
     estado: (a, b) => ESTADOS_G.indexOf(a.estado) - ESTADOS_G.indexOf(b.estado),
     horas: (a, b) => ((tot[a.id] || {}).horas || 0) - ((tot[b.id] || {}).horas || 0),
     entrada: (a, b) => cmpTxt(a.fecha_entrada || a.created_at, b.fecha_entrada || b.created_at),
+    cita: (a, b) => cmpTxt(a.cita_at || "9999", b.cita_at || "9999"),
   });
   const NOMBRES_G = { numero: ["nº (de menor a mayor)", "nº (de mayor a menor)"], vehiculo: ["vehículo (A-Z)", "vehículo (Z-A)"], cliente: ["cliente (A-Z)", "cliente (Z-A)"], fabricante: ["fabricante (A-Z)", "fabricante (Z-A)"],
-    estado: ["estado (en el orden del recorrido)", "estado (al revés)"], horas: ["horas (de menos a más)", "horas (de más a menos)"], entrada: ["antigüedad (lo más antiguo primero)", "antigüedad (lo más reciente primero)"] };
+    estado: ["estado (en el orden del recorrido)", "estado (al revés)"], horas: ["horas (de menos a más)", "horas (de más a menos)"], entrada: ["antigüedad (lo más antiguo primero)", "antigüedad (lo más reciente primero)"], cita: ["cita (la más próxima primero)", "cita (la más lejana primero)"] };
   function GarantiasView({ T, F, flota }) {
     const [lista, setLista] = useState([]); const [lineas, setLineas] = useState([]);
     const [cargando, setCargando] = useState(true); const [error, setError] = useState("");
@@ -273,7 +274,7 @@
         : !visibles.length ? h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.inkSoft } }, lista.length ? "Ningún expediente con ese filtro." : "Todavía no hay expedientes.")
         : h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", overflowX: "auto" } },
           h("table", { style: { width: "100%", borderCollapse: "collapse", minWidth: "1040px" } },
-            h("thead", null, h("tr", null, [["Nº", "numero"], ["Vehículo", "vehiculo"], ["Cliente", "cliente"], ["Clave"], ["Quién responde · nº gestión", "fabricante"], ["Estado", "estado"], ["Horas", "horas"], ["Piezas"], ["Entrada", "entrada"]].map(([x, k]) => h(ThOrd, { key: x, T, th, label: x, k, orden, setOrden })))),
+            h("thead", null, h("tr", null, [["Nº", "numero"], ["Vehículo", "vehiculo"], ["Cliente", "cliente"], ["Clave"], ["Quién responde · nº gestión", "fabricante"], ["Estado", "estado"], ["Horas", "horas"], ["Cita", "cita"], ["Entrada", "entrada"]].map(([x, k]) => h(ThOrd, { key: x, T, th, label: x, k, orden, setOrden })))),
             h("tbody", null, visibles.map((g) => { const t = tot[g.id], s = est(g.estado), av = aviso(g, t);
               return h("tr", { key: g.id, "data-g-fila": g.numero, className: "acl-fila" + (esNueva(g) ? " acl-es-nueva" : ""), onClick: () => setAbierta(g.id), style: { cursor: "pointer" } },
                 h("td", { style: { ...td, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, whiteSpace: "nowrap" } }, esNueva(g) ? h("div", { style: { fontFamily: "inherit" } }, h(ChipNueva, { x: g })) : null, g.numero, g.tipo === "chasis" ? h("div", null, h(Chip, { c: "gris" }, "Chasis")) : null),
@@ -290,7 +291,9 @@
                     sinDec ? h("span", { style: { fontSize: "12px", color: T.warn } }, `${sinDec} sin decidir`) : null); })()),
                 h("td", { style: td }, h(Chip, { c: s.c }, s.l), av ? h("div", { style: { marginTop: "4px" } }, h(Chip, { c: av.c }, av.t)) : null),
                 h("td", { style: { ...td, fontWeight: 700, whiteSpace: "nowrap" } }, fmtH(t.horas)),
-                h("td", { style: td }, t.lineasPieza ? `${t.piezas} (${t.lineasPieza - t.pendFab}/${t.lineasPieza} recibidas)` : "—"),
+                h("td", { "data-g-col-cita": g.numero, style: { ...td, whiteSpace: "nowrap" } }, g.cita_at ? (() => { const d = new Date(g.cita_at), pasada = d < new Date() && !mismoDia(d, new Date());
+                  return h("div", { style: { color: pasada ? T.inkSoft : T.ink } }, h("b", null, `${["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`),
+                    h("div", { style: { fontSize: "12.5px" } }, `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}${d.getFullYear() !== new Date().getFullYear() ? " · " + d.getFullYear() : ""}`)); })() : h("span", { style: { color: T.inkSoft } }, "—")),
                 h("td", { style: td }, fFecha(g.fecha_entrada || g.created_at)));
             })))),
       nueva ? h(NuevaConsulta, { T, F, inicial: { tipo: "garantia" }, onClose: () => setNueva(false), onCreated: (c, gid) => { setNueva(false); cargar(); if (gid) setAbierta(gid); } }) : null,
