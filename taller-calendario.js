@@ -36,19 +36,24 @@
   const ausenciaDe = (vacs, m, k) => (vacs || []).find((v) => !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m)) || null;
   const cuentaCupo = (c) => ["taller", "garantia"].includes(c.tipo) && (c.estado || "programada") === "programada";
   const huecosDe = (c) => (!cuentaCupo(c) || (c.mecanico && !MEC_CUPO.includes(c.mecanico)) ? 0 : Number(c.horas_estimadas) > HORAS_CORTA ? 2 : 1);
+  // Bloqueo de todo el día (o de 8 h o más): sin mecánico = taller cerrado (festivo); con mecánico = ese mecánico no está
+  const bloqueoDia = (citas, k, m) => (citas || []).find((c) => c.tipo === "bloqueo" && (c.estado || "programada") === "programada" && keyD(new Date(c.inicio)) === k
+    && (c.todo_dia || new Date(c.fin) - new Date(c.inicio) >= 8 * 3600e3) && (m ? c.mecanico === m : !c.mecanico)) || null;
   function cupoDia(k, citas, vacs, reservas, excluirId) {
-    const disp = MEC_CUPO.filter((m) => !ausenciaDe(vacs, m, k));
+    const cerrado = bloqueoDia(citas, k, null);
+    const disp = cerrado ? [] : MEC_CUPO.filter((m) => !ausenciaDe(vacs, m, k) && !bloqueoDia(citas, k, m));
     const salidas = (reservas || []).filter((r) => r.activo !== false && r.salida_at && keyD(new Date(r.salida_at)) === k && SEDES_TALLER.includes(r.sede_salida)).length;
     const alq = Math.floor(salidas / SALIDAS_POR_HUECO);
     const cap = Math.max(0, disp.length * HUECOS_MEC - alq);
-    const porMec = Object.fromEntries(MEC_CUPO.map((m) => [m, { disponible: disp.includes(m), usado: 0, aus: ausenciaDe(vacs, m, k) }]));
+    const porMec = Object.fromEntries(MEC_CUPO.map((m) => [m, { disponible: disp.includes(m), usado: 0, aus: ausenciaDe(vacs, m, k) || (bloqueoDia(citas, k, m) ? { tipo: "ausencia" } : cerrado ? { tipo: "ausencia" } : null) }]));
     let usado = 0;
     (citas || []).filter((c) => c.id !== excluirId && keyD(new Date(c.inicio)) === k).forEach((c) => { const n = huecosDe(c); if (!n) return; usado += n; if (porMec[c.mecanico]) porMec[c.mecanico].usado += n; });
-    return { k, cap, usado, libres: cap - usado, disp, salidas, alq, porMec };
+    return { k, cap, usado, libres: cap - usado, disp, salidas, alq, porMec, cerrado: !!cerrado };
   }
   // ¿Cabe la cita? → { ok, txt, mecLibres }
   function comprobarCupo(info, c) {
     const n = huecosDe(c); if (!n || !info) return { ok: true, n };
+    if (info.cerrado) return { ok: false, n, dia: true, txt: "Taller cerrado ese día (bloqueo de todo el día).", mecLibres: [] };
     const libresPara = info.disp.filter((m) => info.porMec[m].usado + n <= HUECOS_MEC);
     if (c.mecanico && MEC_CUPO.includes(c.mecanico)) { const pm = info.porMec[c.mecanico];
       if (!pm.disponible) return { ok: false, n, txt: `${c.mecanico} no está ese día (${tipoAus(pm.aus)[1].toLowerCase()}).`, mecLibres: info.usado + n <= info.cap ? libresPara : [] };
@@ -61,13 +66,13 @@
   async function cupoRango(desdeK, hastaK) {
     const a = deKey(desdeK), b = addD(deKey(hastaK), 1);
     const [c, v, r] = await Promise.all([
-      sb().from("citas").select("id,inicio,fin,tipo,mecanico,estado,horas_estimadas").gte("inicio", a.toISOString()).lt("inicio", b.toISOString()).limit(2000),
+      sb().from("citas").select("id,inicio,fin,todo_dia,tipo,mecanico,estado,horas_estimadas").gte("inicio", a.toISOString()).lt("inicio", b.toISOString()).limit(2000),
       sb().from("vacaciones").select("*").eq("anulada", false).lte("desde", hastaK).gte("hasta", desdeK).limit(500),
       sb().from("hq_reservas").select("id,salida_at,sede_salida,activo").eq("activo", true).gte("salida_at", a.toISOString()).lt("salida_at", b.toISOString()).limit(3000)]);
     const C = (c && c.data) || [], V = (v && v.data) || [], R = (r && r.data) || [];
     return { de: (k, excl) => cupoDia(k, C, V, R, excl) };
   }
-  const resumenCupo = (i) => `${i.libres > 0 ? i.libres : 0} de ${i.cap} huecos libres${i.alq ? ` · ${i.salidas} salidas de alquiler (−${i.alq})` : ""}${MEC_CUPO.length - i.disp.length ? ` · faltan ${MEC_CUPO.filter((m) => !i.disp.includes(m)).map((m) => `${m} (${tipoAus(i.porMec[m].aus)[1].toLowerCase()})`).join(", ")}` : ""}`;
+  const resumenCupo = (i) => i.cerrado ? "Taller cerrado (bloqueo de todo el día)" : `${i.libres > 0 ? i.libres : 0} de ${i.cap} huecos libres${i.alq ? ` · ${i.salidas} salidas de alquiler (−${i.alq})` : ""}${MEC_CUPO.length - i.disp.length ? ` · faltan ${MEC_CUPO.filter((m) => !i.disp.includes(m)).map((m) => `${m} (${tipoAus(i.porMec[m].aus)[1].toLowerCase()})`).join(", ")}` : ""}`;
   const colorMec = (m) => (MECANICOS.find((x) => x[0] === m) || [null, SIN_MEC])[1];
   const TIPOS = [["taller", "Cita de taller", "🔧"], ["garantia", "Garantía", "🛡"], ["recogida", "Recogida / entrega", "🚐"], ["entrega_vn", "Entrega vehículo nuevo", "🔑"], ["llamada", "Llamada", "📞"], ["bloqueo", "Bloqueo / cerrado", "⛔"], ["otro", "Otro", "•"]];
   const tipoL = (k) => (TIPOS.find((t) => t[0] === k) || [k, k || "—", "•"]);

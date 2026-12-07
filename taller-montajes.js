@@ -131,9 +131,27 @@
       h(FotosErrores, { T, m }));
   }
 
-  function avisos(m, xs) {
+  // Situación de la planificación del montaje con sus bloques del calendario (citas de taller con montaje_id)
+  const POR_MONTAR = ["senado", "pagado", "en_montaje"];
+  const huecosBloque = (c) => (Number(c.horas_estimadas) > 4 ? 2 : 1);
+  function planInfo(m, bloques) {
+    const vivos = (bloques || []).filter((c) => c.montaje_id === m.id && c.tipo === "taller" && c.estado !== "anulada" && c.estado !== "no_presentado");
+    const total = m.horas_montaje == null ? null : Number(m.horas_montaje);
+    const nec = total ? Math.ceil(total / 4) : null, res = vivos.reduce((t, c) => t + huecosBloque(c), 0), resH = vivos.reduce((t, c) => t + (Number(c.horas_estimadas) || 0), 0);
+    const ultima = vivos.map((c) => String(c.inicio)).sort().pop();
+    const ultK = ultima ? (() => { const d = new Date(ultima); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })() : null;
+    return { porMontar: POR_MONTAR.includes(m.estado), total, nec, res, resH, faltan: nec ? Math.max(0, nec - res) : null, tarde: !!(ultK && m.fecha_entrega && ultK >= m.fecha_entrega) };
+  }
+  function avisos(m, xs, bloques) {
     const out = [], p = progreso(xs);
     if (est(m.estado).fin) return out;
+    if (bloques) { const pl = planInfo(m, bloques);
+      if (pl.porMontar) {
+        if (pl.total == null) { if (m.fecha_entrega) out.push({ c: "ambar", t: "⏱ Falta estimar horas" }); }
+        else if (pl.faltan > 0) out.push({ c: m.estado === "senado" ? "gris" : "ambar", t: `📅 Faltan ${pl.faltan} hueco${pl.faltan > 1 ? "s" : ""}` });
+        else out.push({ c: "verde", t: "✓ Montaje planificado" });
+        if (pl.tarde) out.push({ c: "rojo", t: "Montaje después de la entrega" });
+      } }
     const d = diasHasta(m.fecha_entrega);
     if (d != null && m.estado !== "listo") { if (d < 0) out.push({ c: "rojo", t: `Entrega vencida hace ${-d} d` }); else if (d <= 5) out.push({ c: "ambar", t: d === 0 ? "Se entrega hoy" : `Entrega en ${d} d` }); }
     if (m.montaje_sin_pagar && !m.pagado_at) out.push({ c: "rojo", t: "Montando sin pagar" });
@@ -180,7 +198,7 @@
 
   // =====================================================================
   function MontajesView({ T, F }) {
-    const [lista, setLista] = useState([]); const [extras, setExtras] = useState([]);
+    const [lista, setLista] = useState([]); const [extras, setExtras] = useState([]); const [bloques, setBloques] = useState([]);
     const [cargando, setCargando] = useState(true); const [error, setError] = useState("");
     const [vista, setVista] = useState("curso"); const [txt, setTxt] = useState("");
     const [abierto, setAbierto] = useState(() => { try { const x = localStorage.getItem("acllar_montaje_abrir"); if (x) localStorage.removeItem("acllar_montaje_abrir"); return x || null; } catch (e) { return null; } });
@@ -191,11 +209,12 @@
     const sinAcceso = rol && !["admin", "taller", "comercial"].includes(rol);
     const cargar = async () => {
       if (!sb() || sinAcceso) { setCargando(false); return; }
-      const [a, b] = await Promise.all([
+      const [a, b, c] = await Promise.all([
         sb().from("montajes").select("*, cliente:crm_clientes(id,nombre,apellidos,telefono,movil,tipo_cliente,bc_no)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
         sb().from("montaje_extras").select("id,montaje_id,estado,montado_at,pieza,created_at,bc_linea").limit(20000),
+        sb().from("citas").select("id,montaje_id,tipo,estado,inicio,horas_estimadas").not("montaje_id", "is", null).eq("tipo", "taller").limit(5000),
       ]);
-      if (a.error) setError("No se pudieron cargar los expedientes: " + a.error.message); else { setLista(a.data || []); setExtras(b.data || []); setError(""); }
+      if (a.error) setError("No se pudieron cargar los expedientes: " + a.error.message); else { setLista(a.data || []); setExtras(b.data || []); setBloques((c && c.data) || []); setError(""); }
       setCargando(false);
     };
     useEffect(() => { cargar(); const t = setInterval(cargar, 60000); return () => clearInterval(t); }, []);
@@ -205,14 +224,15 @@
     const ex = (m) => extras.filter((x) => x.montaje_id === m.id);
     const enCurso = filtrados.filter((m) => !est(m.estado).fin);
     const col = (k) => enCurso.filter((m) => (k === "comp" ? m.estado.startsWith("comp_") : m.estado === k)).sort((a, b) => String(a.fecha_entrega || "9999").localeCompare(String(b.fecha_entrega || "9999")));
-    const Tarjeta = (m) => { const xs = ex(m), p = progreso(xs), av = avisos(m, xs);
+    const Tarjeta = (m) => { const xs = ex(m), p = progreso(xs), av = avisos(m, xs, bloques), pl = planInfo(m, bloques);
       return h("div", { key: m.id, "data-vn-card": m.numero, role: "button", tabIndex: 0, className: "acl-tarjeta" + (esNueva(m) ? " acl-es-nueva" : ""), onClick: () => setAbierto(m.id), onKeyDown: (e) => { if (e.key === "Enter") setAbierto(m.id); }, style: { textAlign: "left", cursor: "pointer", background: T.surface, border: `1px solid ${av.some((a) => a.c === "rojo") ? CH.rojo.bd : T.border}`, borderRadius: "12px", padding: "10px 12px", display: "flex", flexDirection: "column", gap: "6px", fontFamily: "inherit", color: T.ink } },
         esNueva(m) ? h("div", null, h(ChipNueva, { x: m, borde: 12 })) : null,
         h("div", { style: { display: "flex", justifyContent: "space-between", gap: "6px" } }, h("b", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, m.numero), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, m.comercial || "")),
         h("div", { style: { fontWeight: 800, fontSize: "14px" } }, (m.vehiculo || {}).modelo || "—"),
         h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, m.cliente ? h(NombreLink, { c: m.cliente, onCliente: setFichaId }) : "—", (m.vehiculo || {}).bastidor ? h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, " · …" + normMat(m.vehiculo.bastidor).slice(-6)) : null),
         m.estado === "en_montaje" || m.estado === "pagado" || p.total ? h(Barra, { T, p }) : null,
-        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, m.fecha_entrega ? `Entrega ${fFecha(m.fecha_entrega)}` : "Sin fecha de entrega", m.mecanico ? ` · ${m.mecanico}` : ""),
+        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, m.fecha_entrega ? `Entrega ${fFecha(m.fecha_entrega)}` : "Sin fecha de entrega", m.mecanico ? ` · ${m.mecanico}` : "",
+          pl.porMontar && pl.nec ? h("span", { "data-vn-card-huecos": `${pl.res}/${pl.nec}` }, ` · Huecos ${pl.res}/${pl.nec}`) : !pl.porMontar && pl.total ? ` · ${String(pl.total).replace(".", ",")} h de montaje` : ""),
         av.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px" } }, av.map((a, i) => h(Chip, { key: i, c: a.c }, a.t))) : null); };
     const th = { fontSize: "11px", letterSpacing: ".08em", textTransform: "uppercase", color: T.inkSoft, fontWeight: 700, padding: "10px 12px", textAlign: "left", borderBottom: `1.5px solid ${T.border}` };
     const td = { padding: "10px 12px", borderBottom: `1px solid ${T.border}`, fontSize: "13.5px", verticalAlign: "top" };
@@ -368,11 +388,69 @@
   const fmtH = (x) => (Math.round(x * 100) / 100).toLocaleString("es-ES") + " h";
   const hhmm = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
   const aMin = (t) => { const [a, b] = String(t || "0:0").split(":").map(Number); return a * 60 + (b || 0); };
+  // ---- Proponer reparto: menos días posible, 1 día laborable de margen antes de la entrega (comprobaciones y limpieza)
+  const MARGEN_DIAS = 1, BUSCAR_MAS_DIAS = 60;
+  const addDia = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const labAntes = (C, d) => { let x = addDia(d, -1); while (!C.laborable(x)) x = addDia(x, -1); return x; };
+  const labDespues = (C, d) => { let x = addDia(d, 1); while (!C.laborable(x)) x = addDia(x, 1); return x; };
+  // Mejor tramo libre del mecánico ese día (su jornada menos sus citas), hasta maxMin minutos de trabajo
+  function tramoLibre(C, mec, k, citas, maxMin) {
+    const t = C.turnosDe(mec), ini = t[0][0], fin = t[t.length - 1][1];
+    const ocup = citas.filter((c) => c.mecanico === mec && C.keyD(new Date(c.inicio)) === k).map((c) => {
+      if (c.todo_dia) return [0, 24 * 60]; const a = new Date(c.inicio), b = new Date(c.fin);
+      return [a.getHours() * 60 + a.getMinutes(), C.keyD(b) === k ? b.getHours() * 60 + b.getMinutes() : 24 * 60]; }).sort((x, y) => x[0] - y[0]);
+    const huecos = []; let cur = ini;
+    ocup.forEach(([a, b]) => { if (a > cur) huecos.push([cur, Math.min(a, fin)]); cur = Math.max(cur, b); });
+    if (cur < fin) huecos.push([cur, fin]);
+    let mejor = null;
+    huecos.forEach(([a, b]) => { if (b <= a) return; let e = a; while (e < b && C.minTrabajo(mec, a, e) < maxMin) e += 15; const w = C.minTrabajo(mec, a, e);
+      if (w >= 60 && (!mejor || w > mejor.min)) mejor = { a, b: e, min: w }; });
+    return mejor;
+  }
+  // Huecos que se pueden usar un día: [{ mec, a, b, horas, huecos }]
+  function opcionesDia(C, k, info, citas) {
+    if (!info || info.cerrado || !C.laborable(C.deKey(k))) return [];
+    let cap = info.libres; const out = [];
+    C.MEC_CUPO.forEach((mec) => { const pm = info.porMec[mec]; if (!pm || !pm.disponible) return; const lib = C.HUECOS_MEC - pm.usado; if (lib <= 0) return;
+      const tr = tramoLibre(C, mec, k, citas, lib >= 2 ? 24 * 60 : C.HORAS_CORTA * 60); if (tr) out.push({ k, mec, a: tr.a, b: tr.b, horas: tr.min / 60 }); });
+    out.sort((x, y) => y.horas - x.horas);
+    const ok = [];
+    out.forEach((o) => { if (cap <= 0) return; let x = { ...o };
+      if (x.horas > C.HORAS_CORTA && cap < 2) { let e = x.a; while (C.minTrabajo(x.mec, x.a, e) < C.HORAS_CORTA * 60) e += 15; x = { ...x, b: e, horas: C.HORAS_CORTA }; }
+      x.huecos = x.horas > C.HORAS_CORTA ? 2 : 1; cap -= x.huecos; ok.push(x); });
+    return ok;
+  }
+  // Recorta un bloque para que su trabajo sea como mucho h horas
+  const recortar = (C, o, h) => { if (o.horas <= h) return o; let e = o.a; while (C.minTrabajo(o.mec, o.a, e) < h * 60) e += 15; return { ...o, b: e, horas: h, huecos: h > C.HORAS_CORTA ? 2 : 1 }; };
+  async function proponerReparto(C, m, horasFalta) {
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    const desde = labDespues(C, hoy);
+    const entrega = C.deKey(m.fecha_entrega); let limite = entrega; for (let i = 0; i <= MARGEN_DIAS; i++) limite = labAntes(C, limite);
+    const hasta = addDia(limite > desde ? limite : desde, BUSCAR_MAS_DIAS);
+    const R = await C.cupoRango(C.keyD(desde), C.keyD(hasta));
+    const { data } = await sb().from("citas").select("id,inicio,fin,todo_dia,mecanico,estado,tipo").eq("estado", "programada").gte("inicio", desde.toISOString()).lt("inicio", addDia(hasta, 1).toISOString()).limit(5000);
+    const citas = data || [];
+    const dias = []; for (let d = new Date(desde); d <= hasta; d = addDia(d, 1)) { if (!C.laborable(d)) continue; const k = C.keyD(d); const ops = opcionesDia(C, k, R.de(k), citas);
+      if (ops.length) dias.push({ k, ops, horas: ops.reduce((t, o) => t + o.horas, 0), aTiempo: d <= limite }); }
+    // Menos días posible: primero los días con más horas libres antes del límite; si no llega, los siguientes días por orden
+    const antes = dias.filter((x) => x.aTiempo).sort((x, y) => y.horas - x.horas || x.k.localeCompare(y.k));
+    const despues = dias.filter((x) => !x.aTiempo);
+    const elegidos = []; let quedan = horasFalta;
+    for (const x of [...antes, ...despues]) { if (quedan <= 0) break; elegidos.push(x); quedan -= x.horas; }
+    // Bloques en orden de fecha; el último se recorta a lo que falte
+    let falta = horasFalta; const filas = [];
+    elegidos.sort((x, y) => x.k.localeCompare(y.k)).forEach((x) => x.ops.forEach((o) => { if (falta <= 0) return; const r = recortar(C, o, Math.min(o.horas, falta)); falta -= r.horas; filas.push(r); }));
+    const ult = filas.length ? filas[filas.length - 1].k : null;
+    const tarde = !!(ult && C.deKey(ult) > limite);
+    let fechaPosible = null; if (ult) { let x = C.deKey(ult); for (let i = 0; i <= MARGEN_DIAS; i++) x = labDespues(C, x); fechaPosible = C.keyD(x); }
+    return { filas, completo: falta <= 0, tarde, limite: C.keyD(limite), fechaPosible };
+  }
+
   function PlanMontaje({ T, m, onChanged }) {
     const C = window.AcllarCalendario && window.AcllarCalendario.cupo;
     const I = inp(T);
     const [citas, setCitas] = useState(null); const [horas, setHoras] = useState(m.horas_montaje != null ? String(m.horas_montaje) : "");
-    const [f, setF] = useState(null); const [aviso, setAviso] = useState(null); const [motivo, setMotivo] = useState(""); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
+    const [prop, setProp] = useState(null); const [f, setF] = useState(null); const [aviso, setAviso] = useState(null); const [motivo, setMotivo] = useState(""); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
     const cargar = async () => { const { data } = await sb().from("citas").select("id,inicio,fin,mecanico,estado,horas_estimadas,forzada_motivo,tipo").eq("montaje_id", m.id).eq("tipo", "taller").order("inicio"); setCitas(data || []); };
     useEffect(() => { cargar(); }, [m.id]);
     useEffect(() => { setHoras(m.horas_montaje != null ? String(m.horas_montaje) : ""); }, [m.horas_montaje]);
@@ -385,7 +463,7 @@
     const ultima = vivas.length ? C.keyD(new Date(vivas[vivas.length - 1].inicio)) : null;
     // Ya montado (comprobaciones, limpieza, listo o entregado): las horas quedan como referencia de lo que llevó; no se reservan huecos
     const montado = !["senado", "pagado", "en_montaje"].includes(m.estado);
-    const tarde = !montado && ultima && m.fecha_entrega && ultima > m.fecha_entrega;
+    const tarde = !montado && ultima && m.fecha_entrega && ultima >= m.fecha_entrega;
     const guardarHoras = async () => { const x = horas === "" ? null : num(horas); if (horas !== "" && (x == null || x < 0)) { setMsg("Horas no válidas."); return; }
       const { error } = await sb().from("montajes").update({ horas_montaje: x }).eq("id", m.id); if (error) { setMsg("No se pudo guardar: " + error.message); return; } setMsg("Horas guardadas."); onChanged && onChanged(); };
     // formulario de un bloque
@@ -416,6 +494,20 @@
       if (error) { setAviso({ txt: "No se pudo reservar: " + error.message }); return; }
       setF(null); setAviso(null); setMotivo(""); setMsg("Bloque reservado en el calendario."); await cargar(); onChanged && onChanged();
     };
+    const faltaH = total ? Math.max(0, Math.round((total - resH) * 100) / 100) : 0;
+    const proponer = async () => { setMsg(""); setF(null);
+      if (!m.fecha_entrega) { setMsg("Pon antes la fecha de entrega (en «Datos del expediente»)."); return; }
+      setTrab(true); try { setProp(await proponerReparto(C, m, faltaH)); } catch (e) { setMsg("No se pudo calcular: " + (e.message || e)); } setTrab(false); };
+    const reservarTodo = async () => {
+      setTrab(true); setMsg(""); let n = 0; const v = m.vehiculo || {};
+      for (const o of prop.filas) {
+        const info = (await C.cupoRango(o.k, o.k)).de(o.k); const r = C.comprobarCupo(info, { tipo: "taller", mecanico: o.mec, estado: "programada", horas_estimadas: o.horas });
+        if (!r.ok) { setMsg(`Reservados ${n} bloques. Se ha parado en ${DIAS_C[C.deKey(o.k).getDay()]} ${C.deKey(o.k).getDate()}/${C.deKey(o.k).getMonth() + 1} (${o.mec}): ${r.txt} Vuelve a «Proponer reparto».`); break; }
+        const { error } = await sb().from("citas").insert({ tipo: "taller", montaje_id: m.id, mecanico: o.mec, inicio: C.conMin(C.deKey(o.k), o.a).toISOString(), fin: C.conMin(C.deKey(o.k), o.b).toISOString(), todo_dia: false,
+          horas_estimadas: Math.round(o.horas * 100) / 100, titulo: `🔧 Montaje ${m.numero}${v.modelo ? " · " + v.modelo : ""}`, vehiculo: v.modelo || v.matricula || v.bastidor ? { modelo: v.modelo || "", matricula: v.matricula || "", bastidor: v.bastidor || "" } : null });
+        if (error) { setMsg(`Reservados ${n} bloques. Error: ${error.message}`); break; } n++; }
+      if (n === prop.filas.length) setMsg(`Reservados los ${n} bloques en el calendario.`);
+      setProp(null); setTrab(false); await cargar(); onChanged && onChanged(); };
     const anular = async (c) => { if (!window.confirm("¿Anular este bloque del montaje? Queda en el historial y libera el hueco.")) return;
       const { error } = await sb().from("citas").update({ estado: "anulada" }).eq("id", c.id); if (error) setMsg("No se pudo anular: " + error.message); await cargar(); onChanged && onChanged(); };
     const lin = (c) => { const i = new Date(c.inicio), e = new Date(c.fin);
@@ -437,7 +529,7 @@
         : total ? h("span", { "data-vn-plan-resumen": `${resHuecos}/${necHuecos}`, style: { fontSize: "13px", fontWeight: 700, color: resHuecos >= necHuecos ? T.ok : T.warn } },
           `Reservado: ${resHuecos} de ${necHuecos} huecos · ${fmtH(resH)} de ${fmtH(total)}`) : h("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Cada hueco son hasta 4 h de un mecánico.")),
       !montado && total && resHuecos < necHuecos ? h("div", { style: { fontSize: "12.5px", color: T.warn, marginBottom: "6px" } }, `Faltan ${necHuecos - resHuecos} hueco${necHuecos - resHuecos > 1 ? "s" : ""} por reservar${m.fecha_entrega ? ` antes de la entrega (${fFecha(m.fecha_entrega)})` : ""}.`) : null,
-      tarde ? h("div", { "data-vn-plan-tarde": "1", style: { fontSize: "12.5px", color: T.danger, marginBottom: "6px" } }, `⚠ Hay bloques después de la entrega comprometida (${fFecha(m.fecha_entrega)}).`) : null,
+      tarde ? h("div", { "data-vn-plan-tarde": "1", style: { fontSize: "12.5px", color: T.danger, marginBottom: "6px" } }, `⚠ Hay bloques el día de la entrega comprometida (${fFecha(m.fecha_entrega)}) o después.`) : null,
       citas && citas.length ? h("div", null, citas.map(lin)) : citas && !montado ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Todavía no hay huecos reservados en el calendario.") : null,
       f ? h("div", { "data-vn-plan-form": "1", style: { marginTop: "10px", background: T.bg, borderRadius: "10px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" } },
@@ -460,8 +552,22 @@
         h("div", { style: { display: "flex", gap: "8px" } },
           h("button", { "data-vn-plan-reservar": "1", disabled: trab, onClick: () => reservar(false), style: btn(T, "p") }, trab ? "Reservando…" : `Reservar ${fmtH(horasF || 0)} · ${(horasF || 0) > C.HORAS_CORTA ? 2 : 1} hueco${(horasF || 0) > C.HORAS_CORTA ? "s" : ""}`),
           h("button", { onClick: () => { setF(null); setAviso(null); }, style: btn(T) }, "Cancelar")))
-        : montado ? null : h("button", { "data-vn-plan-nuevo": "1", onClick: nuevo, style: { ...btn(T, "s"), marginTop: "8px", alignSelf: "flex-start" } }, "+ Reservar hueco"),
-      msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: /^No se|no válidas/.test(msg) ? T.danger : T.ok } }, msg) : null));
+        : prop ? h("div", { "data-vn-prop": String(prop.filas.length), style: { marginTop: "10px", background: T.bg, borderRadius: "10px", padding: "10px", display: "flex", flexDirection: "column", gap: "6px" } },
+            h("b", { style: { fontSize: "13px" } }, `Propuesta: ${fmtH(prop.filas.reduce((t, o) => t + o.horas, 0))} en ${new Set(prop.filas.map((o) => o.k)).size} día${new Set(prop.filas.map((o) => o.k)).size > 1 ? "s" : ""} · montaje terminado como tarde el ${fFecha(prop.limite)} (1 día de margen antes de la entrega)`),
+            !prop.filas.length ? h("div", { style: { fontSize: "13px", color: T.danger } }, "No hay huecos libres en los próximos dos meses.")
+              : prop.filas.map((o, i) => { const d = C.deKey(o.k); return h("div", { key: i, "data-vn-prop-fila": `${o.k} ${o.mec}`, style: { display: "flex", gap: "10px", alignItems: "center", fontSize: "13.5px", color: C.deKey(o.k) > C.deKey(prop.limite) ? T.danger : T.ink } },
+                  h("b", { style: { width: "92px" } }, `${DIAS_C[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`), h("span", { style: { width: "110px" } }, `${hhmm(o.a)}–${hhmm(o.b)}`), h("span", { style: { width: "70px", fontWeight: 700 } }, o.mec),
+                  h("span", { style: { flex: 1, color: T.inkSoft } }, `${fmtH(o.horas)} · ${o.huecos} hueco${o.huecos > 1 ? "s" : ""}`),
+                  h("button", { "aria-label": "Quitar de la propuesta", onClick: () => setProp((x) => ({ ...x, filas: x.filas.filter((_, j) => j !== i) })), style: { ...btn(T, "s"), padding: "1px 8px", fontSize: "12px" } }, "×")); }),
+            prop.tarde ? h("div", { "data-vn-prop-tarde": "1", style: { fontSize: "12.5px", color: T.danger, fontWeight: 700 } }, `⚠ No cabe antes de la entrega (${fFecha(m.fecha_entrega)}). Con estos huecos, la primera fecha de entrega posible es el ${fFecha(prop.fechaPosible)}.`) : null,
+            !prop.completo && prop.filas.length ? h("div", { style: { fontSize: "12.5px", color: T.danger } }, "Ni así se completan las horas en los próximos dos meses.") : null,
+            h("div", { style: { display: "flex", gap: "8px" } },
+              h("button", { "data-vn-prop-ok": "1", disabled: trab || !prop.filas.length, onClick: reservarTodo, style: btn(T, "p") }, trab ? "Reservando…" : `Reservar todo (${prop.filas.length} bloque${prop.filas.length > 1 ? "s" : ""})`),
+              h("button", { onClick: () => setProp(null), style: btn(T) }, "Cancelar")))
+        : montado ? null : h("div", { style: { display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" } },
+            total && faltaH > 0 ? h("button", { "data-vn-proponer": "1", disabled: trab, onClick: proponer, style: btn(T, "p") }, trab ? "Calculando…" : `Proponer reparto (${fmtH(faltaH)})`) : null,
+            h("button", { "data-vn-plan-nuevo": "1", onClick: () => { setProp(null); nuevo(); }, style: btn(T, "s") }, "+ Reservar hueco a mano")),
+      msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: /^No se|no válidas|Pon antes|parado|Error/.test(msg) ? T.danger : T.ok } }, msg) : null));
   }
 
   function Expediente({ T, F, id, onClose, onChanged }) {
