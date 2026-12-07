@@ -569,7 +569,7 @@
           linea("Vehículo", vehCita(c) + (c.vehiculo && asVeh(c.vehiculo).bastidor ? " · bastidor " + asVeh(c.vehiculo).bastidor : "")),
           c.caso && !ro ? linea("Caso", link(`${lblTipos(c.caso.tipo)} · ${U.est ? U.est(c.caso.estado).l : c.caso.estado} →`, () => irA("clientes", { acllar_crm_abrir_caso: c.caso.id }), "caso")) : null,
           c.garantia && !ro ? linea("Garantía", link(`${c.garantia.numero} →`, () => irA("garantias", { acllar_garantia_abrir: c.garantia.id }), "garantia")) : null,
-          c.montaje_id && !ro ? linea("Vehículo nuevo", link("Abrir expediente →", () => irA("montajes", { acllar_montaje_abrir: c.montaje_id }), "montaje")) : null,
+          c.montaje_id && !ro ? linea(/VO-\d/.test(c.titulo || "") ? "Vehículo de ocasión" : "Vehículo nuevo", link("Abrir expediente →", () => irA(/VO-\d/.test(c.titulo || "") ? "ocasion" : "montajes", { acllar_montaje_abrir: c.montaje_id }), "montaje")) : null,
           null),
         c.cliente && c.estado === "programada" && !ro ? h(Box, { T }, h(Lbl, { T }, "Recordar la cita al cliente"),
           h("div", { style: { display: "flex", gap: "8px" } }, h("button", { "data-cal-wa": "1", disabled: trab, onClick: () => avisar("wa"), style: { ...btn(T, "wa"), flex: 1 } }, "💬 WhatsApp"), h("button", { "data-cal-mail": "1", disabled: trab, onClick: () => avisar("mail"), style: { ...btn(T, "s"), flex: 1 } }, "✉ Email"))) : null,
@@ -769,7 +769,7 @@
     const onEstirar = (c, m1) => { const ini = new Date(c.inicio); const fin = conMin(ini, m1); guardarRapido(c, { fin: fin.toISOString() }, `Cita hasta las ${hm(fin)}.`); };
     const onMoverDia = async (id, dia) => { const c = citas.find((x) => x.id === id); if (!c) return; const i = new Date(c.inicio); if (mismo(i, dia)) return; const dur = new Date(c.fin) - i; const ini = conMin(dia, minDe(i));
       const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() }; if (!(await cabe(c, patch))) return; guardarRapido(c, patch, `Cita movida al ${fCorta(ini)}.`); };
-    const abrirEntrega = (m) => irA("montajes", { acllar_montaje_abrir: m.id });
+    const abrirEntrega = (m) => irA(/^VO-/.test(String(m.numero || "")) ? "ocasion" : "montajes", { acllar_montaje_abrir: m.id });
     // Columnas
     const mecsVis = [...MECANICOS.map((m) => m[0]), null].filter((m) => !ocultos.has(m || "__sin"));
     let cols = [], colDe = () => -1;

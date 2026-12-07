@@ -577,7 +577,7 @@
     if (x.kind === "caso") return est(x.estado).l;
     if (x.kind === "garantia") return ((window.AcllarGarantias && window.AcllarGarantias._test.EST[x.estado]) || { l: x.estado }).l;
     return ((window.AcllarMontajes && window.AcllarMontajes._test.EST[x.estado]) || { l: x.estado }).l; } catch (e) { return x.estado; } };
-  const abrirAbierto = (x) => (x.kind === "caso" ? irA("clientes", { acllar_crm_abrir_caso: x.id }) : x.kind === "garantia" ? irA("garantias", { acllar_garantia_abrir: x.id }) : irA("montajes", { acllar_montaje_abrir: x.id }));
+  const abrirAbierto = (x) => (x.kind === "caso" ? irA("clientes", { acllar_crm_abrir_caso: x.id }) : x.kind === "garantia" ? irA("garantias", { acllar_garantia_abrir: x.id }) : irA(/^VO-/.test(String(x.numero || x.ref || "")) ? "ocasion" : "montajes", { acllar_montaje_abrir: x.id }));
   // ---- Envío de piezas al cliente (sin cita): agencia, nº de seguimiento y dirección. Lo usan Casos y Garantías.
   const AGENCIAS = ["SEUR", "MRW", "Correos Express", "Correos", "GLS", "Nacex", "DHL", "Otra"];
   const dirCliente = (c) => { if (!c) return ""; const l2 = [c.cp, c.ciudad].filter(Boolean).join(" "); return [[c.nombre, c.apellidos].filter(Boolean).join(" "), c.direccion, [l2, c.provincia && c.provincia !== c.ciudad ? `(${c.provincia})` : ""].filter(Boolean).join(" "), c.telefono ? "Tel. " + c.telefono : ""].filter(Boolean).join("\n"); };

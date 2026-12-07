@@ -25,8 +25,21 @@
     listo: { l: "Listo para entregar", c: "verde", f: 4 },
     entregado: { l: "Entregado", c: "gris", f: 5, fin: true },
     cancelado: { l: "Venta cancelada", c: "gris", fin: true },
+    preparacion: { l: "En preparación · sin comprador", c: "azul", f: 0, vo: true },
+    listo_venta: { l: "Listo para vender", c: "verde", f: 1, vo: true },
   };
   const est = (k) => EST[k] || { l: k || "—", c: "gris" };
+  // ---- Vehículos de ocasión (tipo = 'ocasion'): mismo expediente, con preparación previa a la venta
+  const esVO = (m) => !!m && m.tipo === "ocasion";
+  const FASES_VO = ["Preparación", "Listo para vender", "Vendido", "Montaje", "Comprobaciones", "Limpieza", "Listo", "Entregado"];
+  const FASE_VO = { preparacion: 0, listo_venta: 1, senado: 2, pagado: 3, en_montaje: 3, comp_mecanico: 4, comp_jefe: 4, comp_comercial: 4, limpieza: 5, listo: 6, entregado: 7 };
+  const EST_VO = { senado: "Vendido · pendiente de pago", pagado: "Pagado · por montar y reparar", en_montaje: "Montaje de extras y reparaciones", cancelado: "Ya no se vende" };
+  const estM = (m) => { const e = est(m && m.estado); if (!esVO(m)) return e; return { ...e, l: EST_VO[m.estado] || e.l, f: FASE_VO[m.estado] }; };
+  const COLUMNAS_VO = [["preparacion", "En preparación"], ["listo_venta", "Listos para vender"], ["vendido", "Vendidos · montaje"], ["comp", "Comprobaciones"], ["limpieza", "Limpieza"], ["listo", "Listos para entregar"]];
+  // Checklist de control de usados: los elementos del formulario de revisión de alquiler, por zonas
+  const CHECK_VO = {"Frontal": [["E-CAP", "Capot"], ["E-PAR-D", "Paragolpes delantero"], ["E-PAR-FRO", "Parrilla frontal"], ["E-PBR", "Parabrisas"], ["E-VEN-CAB", "Ventanas cabina"], ["E-PER-TEC", "Perfiles capucha / frontales"], ["E-PIL-CAB", "Pilaretes cabina"], ["E-LUC-D", "Luces delanteras"], ["E-ESP-D", "Espejo retrovisor derecho"], ["E-ESP-I", "Espejo retrovisor izquierdo"], ["E-CAM-RET", "Cámara retrovisor"], ["E-PRU-DD", "Paso de rueda delantero derecho"], ["E-PRU-DI", "Paso de rueda delantero izquierdo"], ["E-BAJ-MOT", "Bajos del motor"]], "Lateral derecho": [["E-FAL-D", "Faldón lateral derecho"], ["E-PUE-D", "Puerta lateral derecha"], ["E-VEN-D", "Ventana lateral derecha"], ["E-GAL-D", "Gálibo derecho"], ["E-CER-AGU", "Cerradura depósito agua"], ["E-NEU-DD", "Neumático delantero derecho"], ["E-LLA-DD", "Llanta delantera derecha"], ["E-NEU-TD", "Neumático trasero derecho"], ["E-LLA-TD", "Llanta trasera derecha"], ["E-PRU-TD", "Paso de rueda trasero derecho"], ["E-FAL-PUE", "Faldón bajo puerta"], ["E-REJ-NEV", "Rejilla exterior nevera/calefacción"], ["E-DEP-AGR", "Aguas grises"], ["E-PLA-D", "Pared lateral derecha"]], "Lateral izquierdo": [["E-FAL-I", "Faldón lateral izquierdo"], ["E-PUE-I", "Puerta lateral izquierda"], ["E-VEN-I", "Ventana lateral izquierda"], ["E-GAL-I", "Gálibo izquierdo"], ["E-CER-GAS", "Cerradura depósito gas"], ["E-NEU-DI", "Neumático delantero izquierdo"], ["E-LLA-DI", "Llanta delantera izquierda"], ["E-NEU-TI", "Neumático trasero izquierdo"], ["E-LLA-TI", "Llanta trasera izquierda"], ["E-PRU-TI", "Paso de rueda trasero izquierdo"], ["E-PLA-I", "Pared lateral izquierda"]], "Superior": [["E-TEC", "Techo"], ["E-SOL", "Placa solar"], ["E-ANT", "Antena"], ["E-CLA", "Claraboya exterior"], ["E-TOL", "Toldo"], ["E-PER-TEC-SUP", "Perfiles techo"], ["E-ANG-D", "Ángulo derecho"], ["E-ANG-I", "Ángulo izquierdo"]], "Trasero": [["E-PAR-T", "Paragolpes trasero"], ["E-PUN-D", "Puntera trasera derecha"], ["E-PUN-I", "Puntera trasera izquierda"], ["E-PIL-D", "Pilar trasero derecho"], ["E-PIL-I", "Pilar trasero izquierdo"], ["E-PUE-MAL", "Puerta maletero"], ["E-PAD-MAL", "Pared maletero"], ["E-CER-MAL", "Cerradura maletero"], ["E-CER-WC", "Cerradura depósito WC"], ["E-LUC-T", "Luces traseras"], ["E-NER-CHA", "Nervios chasis"], ["E-ESC", "Escalón (eléctrico / manual)"], ["E-SUE-MAL", "Suelo fondo interior maletero"]], "Interior": [["I-MES", "Mesa"], ["I-OSC-PAR", "Oscurecedor parabrisas"], ["I-OSC-TEC", "Oscurecedor techo"], ["I-OSC-VEN", "Oscurecedor ventana lateral"], ["I-MOS-PUE", "Mosquitera puerta"], ["I-MOS-VEN", "Mosquitera ventana"], ["I-MOS-CLA", "Mosquitera claraboya"], ["I-LAM-CAM", "Lama de cama"], ["I-COL", "Colchón"], ["I-BOT-CAM", "Botón cama"], ["I-MAD-COM", "Madera bajo asiento comedor"], ["I-MAN-DOR", "Manija puerta dormitorio"], ["I-MAN-BAÑ", "Manija puerta baño"], ["I-MAN-CAS", "Manija puerta casa"], ["I-BOT-CAJ", "Botones/tiradores/bisagras"], ["I-CAJ-COC", "Cajón cocina"], ["I-BAL-NEV", "Balda nevera"], ["I-EST-NEV", "Estantes nevera"], ["I-CAJ-NEV", "Cajón nevera"], ["I-POR-TV", "Portatelevisores"], ["I-GRI-BAÑ", "Grifo baño"], ["I-GRI-DUC", "Grifo ducha"], ["I-GRI-COC", "Grifo cocina"], ["I-ESP-BAÑ", "Espejo baño"], ["I-MAM-BAÑ", "Mampara baño"], ["I-PLA-DUC", "Plato de ducha"], ["I-WC", "WC / inodoro"], ["I-DEP-WC", "Depósito WC (casete)"], ["I-LUZ-COC", "Luz cocina"], ["I-LUM", "Iluminación interior"], ["I-INV", "Inversor"], ["I-CEN", "Centralita"], ["I-TAB", "Errores del tablero"], ["I-ACE", "Aceite / revisiones pendientes"], ["I-TAP", "Tapicería / asientos cabina"], ["I-SUE", "Suelo / moqueta"], ["I-PAP", "Papelera"], ["I-GUI-CAM", "Guías cama"], ["I-ALF", "Alfombras"], ["I-TPL-ASI", "Tapa plástico bajo asiento"], ["I-COR", "Cortinas"], ["I-BAL-ARM", "Baldas armario"], ["I-EMB-MAD", "Embellecedores de madera"], ["I-CRI-COC", "Cristal cocina / pila"], ["I-FUE", "Fuegos / hornallas"], ["I-SAL", "Salpicadero"], ["I-TV", "Televisor"], ["I-BAT-MOT", "Batería de motor"], ["I-BAT-CAS", "Batería de casa"], ["I-MUE", "Muebles"]]};
+  const CHECK_VO_N = Object.values(CHECK_VO).reduce((t, l) => t + l.length, 0);
+  const NO_TRABAJA_VO = ["comp_mecanico", "comp_jefe", "comp_comercial", "limpieza", "listo"];
   const FASES = ["Señado", "Montaje", "Comprobaciones", "Limpieza", "Listo", "Entregado"];
   const COLUMNAS = [["senado", "Señados"], ["pagado", "Pagados · por montar"], ["en_montaje", "En montaje"], ["comp", "Comprobaciones"], ["limpieza", "Limpieza"], ["listo", "Listos para entregar"]];
   const COMP_TIPO = { mecanico: "Mecánico", jefe: "Jefe de taller", comercial: "Comercial" };
@@ -60,7 +73,7 @@
   const esOfi = (x) => /^CERT/i.test(String(x.codigo || "").replace(/\s/g, "")) || /^CERTIFICADO\b/i.test(String(x.descripcion || "").trim());
   function progreso(xs) {
     const lav = xs.filter((x) => x.estado === "activo" && esLav(x));
-    const act = xs.filter((x) => x.estado === "activo" && !esLav(x) && !esOfi(x)), mont = act.filter((x) => x.montado_at);
+    const act = xs.filter((x) => x.estado === "activo" && x.decision !== "tal_cual" && !esLav(x) && !esOfi(x)), mont = act.filter((x) => x.montado_at);
     const desm = xs.filter((x) => x.estado === "desmontar");
     return { total: act.length, montados: mont.length, desmontar: desm.length, pendientes: act.length - mont.length + desm.length,
       lavTotal: lav.length, lavPend: lav.filter((x) => !x.montado_at).length,
@@ -132,7 +145,7 @@
   }
 
   // Situación de la planificación del montaje con sus bloques del calendario (citas de taller con montaje_id)
-  const POR_MONTAR = ["senado", "pagado", "en_montaje"];
+  const POR_MONTAR = ["senado", "pagado", "en_montaje", "preparacion"];
   const huecosBloque = (c) => (Number(c.horas_estimadas) > 4 ? 2 : 1);
   function planInfo(m, bloques) {
     const vivos = (bloques || []).filter((c) => c.montaje_id === m.id && c.tipo === "taller" && c.estado !== "anulada" && c.estado !== "no_presentado");
@@ -156,6 +169,8 @@
     if (d != null && m.estado !== "listo") { if (d < 0) out.push({ c: "rojo", t: `Entrega vencida hace ${-d} d` }); else if (d <= 5) out.push({ c: "ambar", t: d === 0 ? "Se entrega hoy" : `Entrega en ${d} d` }); }
     if (m.montaje_sin_pagar && !m.pagado_at) out.push({ c: "rojo", t: "Montando sin pagar" });
     if (String(m.errores_fabrica || "").trim()) out.push({ c: "ambar", t: "Errores de fábrica" });
+    if (esVO(m)) { const rep = xs.filter((x) => x.clase !== "extra" && x.estado === "activo" && x.decision !== "tal_cual" && !x.montado_at).length;
+      if (rep) out.push({ c: m.estado === "preparacion" ? "gris" : "ambar", t: `${rep} reparaci${rep > 1 ? "ones" : "ón"} pendiente${rep > 1 ? "s" : ""}` }); }
     if (p.porPedir) out.push({ c: m.estado === "senado" ? "gris" : "ambar", t: `${p.porPedir} sin stock (hay que pedir)` });
     if (p.pedidas && ["pagado", "en_montaje"].includes(m.estado)) out.push({ c: "ambar", t: `${p.pedidas} ya pedid${p.pedidas > 1 ? "as" : "a"}, sin llegar` });
     const nuevos = xs.filter((x) => x.estado === "activo" && !x.montado_at && esNuevo(m, x, xs)).length;
@@ -191,47 +206,52 @@
     return pref + (partes.join(" · ") || "cambio");
   }
   const anotar = (m, texto) => sb().from("crm_eventos").insert({ tipo: "bitacora", detalle: { clase: "nota" }, texto, montaje_id: m.id, cliente_id: m.cliente_id || null });
-  const Barra = ({ T, p }) => h("div", { title: `${p.montados} de ${p.total} extras montados`, style: { display: "flex", alignItems: "center", gap: "8px" } },
+  const Barra = ({ T, p, que }) => h("div", { title: `${p.montados} de ${p.total} ${que || "extras montados"}`, style: { display: "flex", alignItems: "center", gap: "8px" } },
     h("div", { style: { flex: 1, height: "8px", borderRadius: "5px", background: T.bgAlt || T.bg, border: `1px solid ${T.border}`, overflow: "hidden" } },
       h("div", { style: { width: `${p.total ? Math.round((p.montados / p.total) * 100) : 0}%`, height: "100%", background: p.total && p.montados === p.total ? CH.verde.fg : T.rust } })),
     h("span", { style: { fontSize: "12px", fontWeight: 800, whiteSpace: "nowrap" } }, p.total ? `${p.montados}/${p.total}` : "sin extras"));
 
   // =====================================================================
-  function MontajesView({ T, F }) {
-    const [lista, setLista] = useState([]); const [extras, setExtras] = useState([]); const [bloques, setBloques] = useState([]);
+  function MontajesView({ T, F, tipo = "nuevo" }) {
+    const vo = tipo === "ocasion";
+    const [lista, setLista] = useState([]); const [extras, setExtras] = useState([]); const [bloques, setBloques] = useState([]); const [checks, setChecks] = useState([]);
     const [cargando, setCargando] = useState(true); const [error, setError] = useState("");
     const [vista, setVista] = useState("curso"); const [txt, setTxt] = useState("");
     const [abierto, setAbierto] = useState(() => { try { const x = localStorage.getItem("acllar_montaje_abrir"); if (x) localStorage.removeItem("acllar_montaje_abrir"); return x || null; } catch (e) { return null; } });
     const [nuevo, setNuevo] = useState(false); const [fichaId, setFichaId] = useState(null);
-    useEffect(() => { const f = (e) => { if (!e || e.detail !== "montajes") return; try { const x = localStorage.getItem("acllar_montaje_abrir"); if (x) { localStorage.removeItem("acllar_montaje_abrir"); setAbierto(x); } } catch (y) {} };
+    useEffect(() => { const f = (e) => { if (!e || e.detail !== (vo ? "ocasion" : "montajes")) return; try { const x = localStorage.getItem("acllar_montaje_abrir"); if (x) { localStorage.removeItem("acllar_montaje_abrir"); setAbierto(x); } } catch (y) {} };
       window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
     const rol = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
     const sinAcceso = rol && !["admin", "taller", "comercial"].includes(rol);
     const cargar = async () => {
       if (!sb() || sinAcceso) { setCargando(false); return; }
-      const [a, b, c] = await Promise.all([
+      const [a, b, c, k] = await Promise.all([
         sb().from("montajes").select("*, cliente:crm_clientes(id,nombre,apellidos,telefono,movil,tipo_cliente,bc_no)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
         sb().from("montaje_extras").select("id,montaje_id,estado,montado_at,pieza,created_at,bc_linea").limit(20000),
         sb().from("citas").select("id,montaje_id,tipo,estado,inicio,horas_estimadas").not("montaje_id", "is", null).eq("tipo", "taller").limit(5000),
+        vo ? sb().from("vo_checklist").select("montaje_id,resultado").limit(20000) : Promise.resolve({ data: [] }),
       ]);
-      if (a.error) setError("No se pudieron cargar los expedientes: " + a.error.message); else { setLista(a.data || []); setExtras(b.data || []); setBloques((c && c.data) || []); setError(""); }
+      if (a.error) setError("No se pudieron cargar los expedientes: " + a.error.message); else { setLista(a.data || []); setExtras(b.data || []); setBloques((c && c.data) || []); setChecks((k && k.data) || []); setError(""); }
       setCargando(false);
     };
     useEffect(() => { cargar(); const t = setInterval(cargar, 60000); return () => clearInterval(t); }, []);
-    if (sinAcceso) return h("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "36px", textAlign: "center", color: T.inkSoft } }, "Tu cuenta no tiene acceso a los expedientes de vehículos nuevos.");
+    if (sinAcceso) return h("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "36px", textAlign: "center", color: T.inkSoft } }, `Tu cuenta no tiene acceso a los expedientes de vehículos ${vo ? "de ocasión" : "nuevos"}.`);
     const q = txt.trim().toLowerCase();
-    const filtrados = lista.filter((m) => !q || [m.numero, m.comercial, m.mecanico, vehTxt(m.vehiculo), m.vehiculo && m.vehiculo.bastidor, m.cliente && nombreCli(m.cliente)].join(" ").toLowerCase().includes(q));
+    const filtrados = lista.filter((m) => (m.tipo || "nuevo") === tipo).filter((m) => !q || [m.numero, m.comercial, m.mecanico, vehTxt(m.vehiculo), m.vehiculo && m.vehiculo.bastidor, m.vehiculo && m.vehiculo.flota, m.cliente && nombreCli(m.cliente)].join(" ").toLowerCase().includes(q));
     const ex = (m) => extras.filter((x) => x.montaje_id === m.id);
     const enCurso = filtrados.filter((m) => !est(m.estado).fin);
-    const col = (k) => enCurso.filter((m) => (k === "comp" ? m.estado.startsWith("comp_") : m.estado === k)).sort((a, b) => String(a.fecha_entrega || "9999").localeCompare(String(b.fecha_entrega || "9999")));
-    const Tarjeta = (m) => { const xs = ex(m), p = progreso(xs), av = avisos(m, xs, bloques), pl = planInfo(m, bloques);
+    const col = (k) => enCurso.filter((m) => (k === "comp" ? m.estado.startsWith("comp_") : k === "vendido" ? ["senado", "pagado", "en_montaje"].includes(m.estado) : m.estado === k)).sort((a, b) => String(a.fecha_entrega || "9999").localeCompare(String(b.fecha_entrega || "9999")));
+    const Tarjeta = (m) => { const xs = ex(m), av = avisos(m, xs, bloques), pl = planInfo(m, bloques);
+      const p = esVO(m) && ["preparacion", "listo_venta"].includes(m.estado) ? progreso(xs.filter((x) => x.clase !== "extra")) : progreso(xs);
+      const nChk = esVO(m) ? checks.filter((c) => c.montaje_id === m.id).length : 0;
       return h("div", { key: m.id, "data-vn-card": m.numero, role: "button", tabIndex: 0, className: "acl-tarjeta" + (esNueva(m) ? " acl-es-nueva" : ""), onClick: () => setAbierto(m.id), onKeyDown: (e) => { if (e.key === "Enter") setAbierto(m.id); }, style: { textAlign: "left", cursor: "pointer", background: T.surface, border: `1px solid ${av.some((a) => a.c === "rojo") ? CH.rojo.bd : T.border}`, borderRadius: "12px", padding: "10px 12px", display: "flex", flexDirection: "column", gap: "6px", fontFamily: "inherit", color: T.ink } },
         esNueva(m) ? h("div", null, h(ChipNueva, { x: m, borde: 12 })) : null,
-        h("div", { style: { display: "flex", justifyContent: "space-between", gap: "6px" } }, h("b", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, m.numero), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, m.comercial || "")),
+        h("div", { style: { display: "flex", justifyContent: "space-between", gap: "6px" } }, h("b", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, m.numero, esVO(m) && (m.vehiculo || {}).flota ? " · " + m.vehiculo.flota : ""), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, m.comercial || "")),
         h("div", { style: { fontWeight: 800, fontSize: "14px" } }, (m.vehiculo || {}).modelo || "—"),
-        h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, m.cliente ? h(NombreLink, { c: m.cliente, onCliente: setFichaId }) : "—", (m.vehiculo || {}).bastidor ? h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, " · …" + normMat(m.vehiculo.bastidor).slice(-6)) : null),
-        m.estado === "en_montaje" || m.estado === "pagado" || p.total ? h(Barra, { T, p }) : null,
-        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, m.fecha_entrega ? `Entrega ${fFecha(m.fecha_entrega)}` : "Sin fecha de entrega", m.mecanico ? ` · ${m.mecanico}` : "",
+        h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, m.cliente ? h(NombreLink, { c: m.cliente, onCliente: setFichaId }) : esVO(m) ? ((m.vehiculo || {}).matricula || "—") : "—", (m.vehiculo || {}).bastidor ? h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, " · …" + normMat(m.vehiculo.bastidor).slice(-6)) : null),
+        m.estado === "en_montaje" || m.estado === "pagado" || p.total ? h(Barra, { T, p, que: esVO(m) && ["preparacion", "listo_venta"].includes(m.estado) ? "reparaciones hechas" : null }) : null,
+        esVO(m) && ["preparacion", "listo_venta"].includes(m.estado) ? h("div", { "data-vo-card-check": `${nChk}/${CHECK_VO_N}`, style: { fontSize: "12px", color: nChk >= CHECK_VO_N ? CH.verde.fg : T.inkSoft } }, `Checklist ${nChk}/${CHECK_VO_N}`, m.km ? ` · ${Number(m.km).toLocaleString("es-ES")} km` : "") : null,
+        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, m.fecha_entrega ? `Entrega ${fFecha(m.fecha_entrega)}` : esVO(m) && !m.cliente_id ? "Sin comprador" : "Sin fecha de entrega", m.mecanico ? ` · ${m.mecanico}` : "",
           pl.porMontar && pl.nec ? h("span", { "data-vn-card-huecos": `${pl.res}/${pl.nec}` }, ` · Huecos ${pl.res}/${pl.nec}`) : !pl.porMontar && pl.total ? ` · ${String(pl.total).replace(".", ",")} h de montaje` : ""),
         av.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px" } }, av.map((a, i) => h(Chip, { key: i, c: a.c }, a.t))) : null); };
     const th = { fontSize: "11px", letterSpacing: ".08em", textTransform: "uppercase", color: T.inkSoft, fontWeight: 700, padding: "10px 12px", textAlign: "left", borderBottom: `1.5px solid ${T.border}` };
@@ -240,21 +260,23 @@
     return h("div", { "data-montajes": "1", style: { fontFamily: F.body, color: T.ink, display: "flex", flexDirection: "column", gap: "16px" } },
       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" } },
         h("input", { type: "search", value: txt, onChange: (e) => setTxt(e.target.value), "aria-label": "Buscar expediente", placeholder: "Buscar por nº, modelo, bastidor, cliente, comercial o mecánico", style: { ...inp(T), flex: "1 1 420px", height: "46px", borderRadius: "12px" } }),
-        h("button", { "data-vn-nuevo": "1", onClick: () => setNuevo(true), style: { ...btn(T, "p"), height: "46px", padding: "0 20px", fontSize: "15px" } }, "+ Nuevo vehículo vendido")),
-      h(Seg, { T, opts: [["curso", `En curso (${lista.filter((m) => !est(m.estado).fin).length})`], ["entregados", "Entregados"], ["cancelados", "Cancelados"]], value: vista, onChange: setVista }),
+        vo ? h("button", { "data-vo-nuevo": "1", onClick: () => setNuevo(true), style: { ...btn(T, "s"), height: "46px", padding: "0 18px" } }, "+ Vehículo de ocasión a mano")
+          : h("button", { "data-vn-nuevo": "1", onClick: () => setNuevo(true), style: { ...btn(T, "p"), height: "46px", padding: "0 20px", fontSize: "15px" } }, "+ Nuevo vehículo vendido")),
+      vo ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Se abren solos cuando en HQ el vehículo tiene un bloqueo con «VENTA» (p. ej. «PREPARACION PARA LA VENTA»), con los daños que trajo de alquiler sin reparar. Se revisa cada hora.") : null,
+      h(Seg, { T, opts: [["curso", `En curso (${filtrados.filter((m) => !est(m.estado).fin).length})`], ["entregados", "Entregados"], ["cancelados", vo ? "Ya no se venden" : "Cancelados"]], value: vista, onChange: setVista }),
       error ? h("div", { style: { color: T.danger, fontSize: "13px" } }, error) : null,
       cargando ? h("div", { style: { color: T.inkFaint, fontSize: "13px" } }, "Cargando…")
         : vista === "curso" ? h("div", { style: { display: "grid", gridTemplateColumns: "repeat(6, minmax(190px, 1fr))", gap: "10px", overflowX: "auto", alignItems: "start" } },
-          COLUMNAS.map(([k, l]) => { const xs = col(k); return h("div", { key: k, "data-vn-col": k, style: { background: T.bg, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px", minHeight: "120px" } },
+          (vo ? COLUMNAS_VO : COLUMNAS).map(([k, l]) => { const xs = col(k); return h("div", { key: k, "data-vn-col": k, style: { background: T.bg, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px", minHeight: "120px" } },
             h("div", { style: { fontSize: "11.5px", letterSpacing: ".06em", textTransform: "uppercase", fontWeight: 800, color: T.inkSoft, display: "flex", justifyContent: "space-between" } }, l, h("span", null, xs.length)),
             xs.map(Tarjeta)); }))
-        : !cerrados.length ? h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.inkSoft } }, vista === "entregados" ? "Todavía no hay vehículos entregados." : "No hay ventas canceladas.")
+        : !cerrados.length ? h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.inkSoft } }, vista === "entregados" ? "Todavía no hay vehículos entregados." : vo ? "Ninguno." : "No hay ventas canceladas.")
         : h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", overflowX: "auto" } }, h("table", { style: { width: "100%", borderCollapse: "collapse", minWidth: "800px" } },
           h("thead", null, h("tr", null, ["Nº", "Vehículo", "Cliente", "Comercial", vista === "entregados" ? "Entregado" : "Motivo"].map((x) => h("th", { key: x, style: th }, x)))),
           h("tbody", null, cerrados.map((m) => h("tr", { key: m.id, className: "acl-fila", onClick: () => setAbierto(m.id), style: { cursor: "pointer" } },
             h("td", { style: { ...td, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 } }, m.numero), h("td", { style: td }, vehTxt(m.vehiculo)), h("td", { style: td }, m.cliente ? h(NombreLink, { c: m.cliente, onCliente: setFichaId }) : "—"),
             h("td", { style: td }, m.comercial || "—"), h("td", { style: td }, vista === "entregados" ? fFecha(m.entregado_at) : m.motivo_cierre || "—")))))),
-      nuevo ? h(NuevoVN, { T, F, onClose: () => setNuevo(false), onCreated: (m) => { setNuevo(false); cargar(); setAbierto(m.id); } }) : null,
+      nuevo ? h(vo ? NuevoVO : NuevoVN, { T, F, onClose: () => setNuevo(false), onCreated: (m) => { setNuevo(false); cargar(); setAbierto(m.id); } }) : null,
       abierto ? h(Expediente, { T, F, id: abierto, onClose: () => { setAbierto(null); cargar(); }, onChanged: cargar }) : null,
       fichaId && window.AcllarGarantias && window.AcllarGarantias.FichaCliente ? h(window.AcllarGarantias.FichaCliente, { T, F, id: fichaId, onClose: () => setFichaId(null), onChanged: cargar }) : null);
   }
@@ -337,6 +359,176 @@
         h(Field, { T, label: "Extras a montar (uno por línea; se pueden añadir o quitar después)" }, h("textarea", { rows: 5, value: d.extras, onChange: setDd("extras"), "aria-label": "Extras", placeholder: "Toldo Fiamma F45 4 m\nPlaca solar 150 W\nAntena TV", style: { ...I, resize: "vertical" } })),
         err ? h("div", { style: { color: T.danger, fontSize: "13px" } }, err) : null,
         h("div", { style: { display: "flex", justifyContent: "flex-end", gap: "10px" } }, h("button", { onClick: onClose, style: btn(T) }, "Cancelar"), h("button", { "data-vn-crear": "1", onClick: guardar, disabled: guardando, style: btn(T, "p") }, guardando ? "Creando…" : "Abrir expediente"))));
+  }
+
+  // =====================================================================
+  // ---------- VEHÍCULOS DE OCASIÓN: alta a mano, venta, checklist de control y reparaciones ----------
+  function NuevoVO({ T, F, onClose, onCreated }) {
+    const [mat, setMat] = useState(""); const [err, setErr] = useState(""); const [trab, setTrab] = useState(false); const I = inp(T);
+    const crear = async () => { setErr(""); setTrab(true);
+      const { data, error } = await sb().rpc("vo_abrir", { p_matricula: mat });
+      setTrab(false); if (error || !data) { setErr("No se pudo abrir: " + ((error && error.message) || "sin respuesta")); return; } onCreated({ id: data }); };
+    return h("div", { role: "dialog", "aria-label": "Vehículo de ocasión a mano", style: { position: "fixed", inset: 0, zIndex: 1250, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "60px 12px" } },
+      h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
+      h("div", { style: { position: "relative", width: "min(520px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, padding: "22px", display: "flex", flexDirection: "column", gap: "12px", fontFamily: F.body, color: T.ink } },
+        h("div", { style: { fontFamily: F.display, fontSize: "20px", fontWeight: 800 } }, "Vehículo de ocasión a mano"),
+        h("div", { style: { fontSize: "13px", color: T.inkSoft } }, "Normalmente se abren solos desde HQ. A mano: escribe la matrícula; si es de la flota, se toman el modelo, el bastidor, los km y los daños sin reparar de alquiler."),
+        h("input", { "aria-label": "Matrícula", value: mat, onChange: (e) => setMat(e.target.value), onKeyDown: (e) => { if (e.key === "Enter" && mat.trim()) crear(); }, placeholder: "p. ej. 7958MRD", style: { ...I, fontFamily: "'JetBrains Mono', monospace" } }),
+        err ? h("div", { style: { color: T.danger, fontSize: "13px" } }, err) : null,
+        h("div", { style: { display: "flex", justifyContent: "flex-end", gap: "10px" } }, h("button", { onClick: onClose, style: btn(T) }, "Cancelar"),
+          h("button", { "data-vo-crear": "1", disabled: trab || !mat.trim(), onClick: crear, style: btn(T, "p") }, trab ? "Abriendo…" : "Abrir expediente"))));
+  }
+
+  // Vendido: cliente, comercial, fechas y accesorios que pide el comprador
+  function VendidoVO({ T, m, onDone, onCancel }) {
+    const I = inp(T); const yoN = yo();
+    const [q, setQ] = useState(""); const [res, setRes] = useState([]); const [sel, setSel] = useState(null); const [nuevoCli, setNuevoCli] = useState(false);
+    const [cli, setCli] = useState({ nombre: "", apellidos: "", telefono: "", email: "", nif: "" });
+    const [d, setD] = useState({ comercial: COMERCIALES.includes(yoN) ? yoN : "", fecha_senal: hoyISO(), fecha_entrega: m.fecha_entrega || "", extras: "" });
+    const [err, setErr] = useState(""); const [trab, setTrab] = useState(false); const t = useRef(null);
+    useEffect(() => { clearTimeout(t.current); if (sel || qSafe(q).length < 2) { setRes([]); return; } t.current = setTimeout(async () => { try { setRes(await buscarClientes(q)); } catch (e) {} }, 300); }, [q, sel]);
+    const v = m.vehiculo || {};
+    const guardar = async () => {
+      setErr("");
+      if (!sel && !(nuevoCli && cli.nombre.trim())) { setErr("Elige el comprador o rellena sus datos."); return; }
+      if (!d.comercial) { setErr("Indica el comercial."); return; }
+      setTrab(true);
+      try {
+        const vehCli = { modelo: v.modelo || "", matricula: v.matricula || "", bastidor: v.bastidor || "" };
+        let clienteId;
+        if (sel && sel.tipo === "crm") clienteId = sel.c.id;
+        else if (sel && sel.tipo === "bc") {
+          const ex = await sb().from("crm_clientes").select("id").eq("bc_no", sel.bc.no).maybeSingle();
+          if (ex.data) clienteId = ex.data.id;
+          else { const b = sel.bc; const ins = await sb().from("crm_clientes").insert({ bc_no: b.no, nombre: b.nombre || "(sin nombre)", telefono: b.telefono, movil: b.movil || null, email: b.email, direccion: b.direccion, cp: b.cp, ciudad: b.ciudad, provincia: b.provincia, nif: b.nif, tipo_cliente: "propio" }).select("id").single(); if (ins.error) throw ins.error; clienteId = ins.data.id; }
+        } else {
+          const ins = await sb().from("crm_clientes").insert({ ...Object.fromEntries(Object.entries(cli).map(([k, x]) => [k, String(x).trim() || null])), tipo_cliente: "propio", vehiculos: [vehCli] }).select("id").single();
+          if (ins.error) throw ins.error; clienteId = ins.data.id;
+        }
+        if (sel) { const c = await sb().from("crm_clientes").select("vehiculos,tipo_cliente").eq("id", clienteId).maybeSingle(); const vs = (c.data && Array.isArray(c.data.vehiculos)) ? c.data.vehiculos : [];
+          const patch = {}; if (!vs.some((x) => normMat(x.matricula || "") === normMat(vehCli.matricula) && vehCli.matricula)) patch.vehiculos = [...vs, vehCli]; if (c.data && !c.data.tipo_cliente) patch.tipo_cliente = "propio";
+          if (Object.keys(patch).length) await sb().from("crm_clientes").update(patch).eq("id", clienteId); }
+        const u = await sb().from("montajes").update({ cliente_id: clienteId, comercial: d.comercial, fecha_senal: d.fecha_senal || null, fecha_entrega: d.fecha_entrega || null, estado: "senado" }).eq("id", m.id);
+        if (u.error) throw u.error;
+        const lineas = d.extras.split("\n").map((x) => x.trim()).filter(Boolean);
+        if (lineas.length) { const r = await sb().from("montaje_extras").insert(lineas.map((x, i) => ({ montaje_id: m.id, descripcion: x, clase: "extra", orden: 1000 + i, pieza: esOfi({ descripcion: x }) || esLav({ descripcion: x }) ? "no_necesita" : "por_pedir" }))); if (r.error) throw r.error; }
+        await anotar({ ...m, cliente_id: clienteId }, `Vendido${lineas.length ? ` con ${lineas.length} accesorio${lineas.length > 1 ? "s" : ""}` : ""} · comercial ${d.comercial}${d.fecha_entrega ? " · entrega " + fFecha(d.fecha_entrega) : ""}.`);
+        onDone();
+      } catch (e) { setErr("No se pudo guardar: " + (e.message || e)); setTrab(false); }
+    };
+    const fila = (k, l) => h(Field, { T, label: l }, h("input", { value: cli[k], onChange: (e) => setCli((x) => ({ ...x, [k]: e.target.value })), "aria-label": l, style: I }));
+    return h("div", { "data-vo-vendido": "1", style: { display: "flex", flexDirection: "column", gap: "10px", background: T.bg, padding: "12px", borderRadius: "10px" } },
+      h(Lbl, { T }, "Comprador"),
+      sel ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", background: T.surface, borderRadius: "10px", padding: "8px 12px" } }, h("b", null, sel.tipo === "crm" ? nombreCli(sel.c) : sel.bc.nombre), h("button", { onClick: () => setSel(null), style: btn(T, "s") }, "Cambiar"))
+        : nuevoCli ? h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } }, fila("nombre", "Nombre"), fila("apellidos", "Apellidos"), fila("telefono", "Teléfono"), fila("email", "Email"), fila("nif", "NIF"),
+            h("button", { onClick: () => setNuevoCli(false), style: { ...btn(T, "s"), alignSelf: "end" } }, "Buscar uno existente"))
+        : h(React.Fragment, null, h("input", { type: "search", value: q, onChange: (e) => setQ(e.target.value), "aria-label": "Buscar comprador", placeholder: "Nombre, teléfono, email o NIF (CRM y BC)", style: I }),
+            res.length ? h("div", { style: { border: `1px solid ${T.border}`, borderRadius: "10px", overflow: "hidden", background: T.surface } }, res.map((r) => h(ResultadoCliente, { key: r.k, T, r, cta: "Usar", onPick: setSel }))) : null,
+            h("button", { "data-vo-cli-nuevo": "1", onClick: () => setNuevoCli(true), style: { ...btn(T, "s"), alignSelf: "flex-start" } }, "+ Cliente nuevo")),
+      h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px" } },
+        h(Field, { T, label: "Comercial" }, h("select", { value: d.comercial, onChange: (e) => setD((x) => ({ ...x, comercial: e.target.value })), "aria-label": "Comercial", style: I }, h("option", { value: "" }, "—"), COMERCIALES.map((c) => h("option", { key: c, value: c }, c)))),
+        h(Field, { T, label: "Fecha de la señal" }, h("input", { type: "date", value: d.fecha_senal, onChange: (e) => setD((x) => ({ ...x, fecha_senal: e.target.value })), style: I })),
+        h(Field, { T, label: "Entrega comprometida" }, h("input", { type: "date", value: d.fecha_entrega, onChange: (e) => setD((x) => ({ ...x, fecha_entrega: e.target.value })), "aria-label": "Entrega comprometida", style: I }))),
+      h(Field, { T, label: "Accesorios que pide el comprador (uno por línea; también llegan solos de la factura de BC)" }, h("textarea", { rows: 3, value: d.extras, onChange: (e) => setD((x) => ({ ...x, extras: e.target.value })), "aria-label": "Accesorios del comprador", placeholder: "Toldo Fiamma F45\nPlaca solar 150 W", style: { ...I, resize: "vertical" } })),
+      err ? h("div", { style: { color: T.danger, fontSize: "13px" } }, err) : null,
+      h("div", { style: { display: "flex", gap: "8px" } }, h("button", { "data-vo-vendido-ok": "1", disabled: trab, onClick: guardar, style: btn(T, "p") }, trab ? "Guardando…" : "Marcar como vendido"), h("button", { onClick: onCancel, style: btn(T) }, "Cancelar")));
+  }
+
+  // Checklist de control de usados (formulario de revisión de alquiler): OK / Daño / No aplica por elemento.
+  // «Daño» crea un trabajo en «Daños y reparaciones». Los daños de alquiler del mismo elemento se ven al lado.
+  function ChecklistVO({ T, m, xs, editable, onChanged }) {
+    const I = inp(T);
+    const [filas, setFilas] = useState(null); const [abierta, setAbierta] = useState(null); const [dano, setDano] = useState(null); const [txt, setTxt] = useState(""); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
+    const cargar = async () => { const { data } = await sb().from("vo_checklist").select("*").eq("montaje_id", m.id); setFilas(data || []); };
+    useEffect(() => { cargar(); }, [m.id]);
+    if (!filas) return h(Box, { T }, h(Lbl, { T }, "Checklist de control"), h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Cargando…"));
+    const de = (cod) => filas.find((f) => f.codigo === cod);
+    const danosAlq = (cod) => xs.filter((x) => x.clase === "dano" && x.codigo === cod && x.estado === "activo");
+    const guardar = async (zona, [cod, nom], resultado, extra_id, nota) => {
+      const ya = de(cod); const row = { montaje_id: m.id, codigo: cod, nombre: nom, zona, resultado, extra_id: extra_id || null, nota: nota || null };
+      const r = ya ? await sb().from("vo_checklist").update(row).eq("id", ya.id) : await sb().from("vo_checklist").insert(row);
+      if (r.error) { setMsg("No se pudo guardar: " + r.error.message); return false; }
+      // Si deja de ser daño, el trabajo que creó el checklist (sin hacer) se quita de la lista
+      if (ya && ya.resultado === "dano" && resultado !== "dano" && ya.extra_id) { const x = xs.find((y) => y.id === ya.extra_id && y.clase === "checklist"); if (x && !x.montado_at && x.estado === "activo") await sb().from("montaje_extras").update({ estado: "quitado" }).eq("id", x.id); }
+      return true;
+    };
+    const marcar = async (zona, it, resultado) => { setMsg(""); if (resultado === "dano") { setDano({ zona, it }); setTxt(""); return; } setTrab(true); await guardar(zona, it, resultado); setTrab(false); await cargar(); onChanged && onChanged(); };
+    const todoOk = async (zona) => { setTrab(true); for (const it of CHECK_VO[zona]) if (!de(it[0])) await guardar(zona, it, "ok"); setTrab(false); await cargar(); onChanged && onChanged(); };
+    const confirmarDano = async (mismo) => {
+      const { zona, it } = dano; setTrab(true); let exId = null;
+      if (mismo) exId = mismo.id;
+      else { if (!txt.trim()) { setTrab(false); return; }
+        const ins = await sb().from("montaje_extras").insert({ montaje_id: m.id, clase: "checklist", descripcion: `${it[1]}: ${txt.trim()}`, codigo: it[0], zona, pieza: "no_necesita", orden: 500 + xs.length }).select("id").single();
+        if (ins.error) { setMsg("No se pudo añadir: " + ins.error.message); setTrab(false); return; } exId = ins.data.id; }
+      await guardar(zona, it, "dano", exId, mismo ? "Daño de alquiler" : txt.trim()); setDano(null); setTrab(false); await cargar(); onChanged && onChanged();
+    };
+    const n = filas.length, nDano = filas.filter((f) => f.resultado === "dano").length;
+    const bOpt = (on, c) => ({ ...btn(T, "s"), padding: "2px 9px", fontSize: "11.5px", ...(on ? { background: c.bg, borderColor: c.bd, color: c.fg, fontWeight: 800 } : {}) });
+    return h(Box, { T }, h("div", { "data-vo-checklist": `${n}/${CHECK_VO_N}` },
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h(Lbl, { T }, "Checklist de control · vehículo usado"),
+        h("span", { style: { fontSize: "13px", fontWeight: 800, color: n >= CHECK_VO_N ? CH.verde.fg : T.warn } }, `${n} de ${CHECK_VO_N} revisados${nDano ? ` · ${nDano} con daño` : ""}`)),
+      h("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginBottom: "6px" } }, "Los elementos del formulario de revisión de alquiler. «Daño» lo añade a «Daños y reparaciones»."),
+      Object.entries(CHECK_VO).map(([zona, items]) => { const hechos = items.filter((it) => de(it[0])).length; const ab = abierta === zona;
+        return h("div", { key: zona, "data-vo-zona": zona, style: { borderTop: `1px solid ${T.border}` } },
+          h("button", { onClick: () => setAbierta(ab ? null : zona), style: { width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", border: "none", background: "transparent", cursor: "pointer", padding: "8px 2px", fontFamily: "inherit", color: T.ink, fontSize: "13.5px" } },
+            h("b", null, (ab ? "▾ " : "▸ ") + zona), h("span", { style: { fontSize: "12.5px", fontWeight: 700, color: hechos === items.length ? CH.verde.fg : T.inkSoft } }, `${hechos}/${items.length}`)),
+          ab ? h("div", { style: { paddingBottom: "8px" } },
+            editable && hechos < items.length ? h("button", { "data-vo-zona-ok": zona, disabled: trab, onClick: () => todoOk(zona), style: { ...btn(T, "s"), fontSize: "12px", marginBottom: "6px" } }, "✓ Lo que falta, todo OK") : null,
+            items.map((it) => { const f = de(it[0]), r = f && f.resultado, alq = danosAlq(it[0]);
+              return h("div", { key: it[0], "data-vo-item": it[0], style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", padding: "4px 0", fontSize: "13px" } },
+                h("span", { style: { flex: "1 1 220px" } }, it[1], alq.length ? h("span", { style: { fontSize: "11.5px", color: CH.ambar.fg, marginLeft: "6px" } }, `⚠ ${alq.length} daño${alq.length > 1 ? "s" : ""} de alquiler`) : null,
+                  r === "dano" && f.nota ? h("span", { style: { fontSize: "11.5px", color: T.inkSoft, marginLeft: "6px" } }, "· " + f.nota) : null),
+                editable ? h(React.Fragment, null,
+                  h("button", { "data-vo-ok": it[0], disabled: trab, onClick: () => marcar(zona, it, "ok"), style: bOpt(r === "ok", CH.verde) }, "OK"),
+                  h("button", { "data-vo-dano": it[0], disabled: trab, onClick: () => marcar(zona, it, "dano"), style: bOpt(r === "dano", CH.rojo) }, "Daño"),
+                  h("button", { "data-vo-na": it[0], disabled: trab, onClick: () => marcar(zona, it, "na"), style: bOpt(r === "na", CH.gris || CH.azul) }, "No aplica"))
+                  : h(Chip, { c: r === "ok" ? "verde" : r === "dano" ? "rojo" : "gris" }, r === "ok" ? "OK" : r === "dano" ? "Daño" : r === "na" ? "No aplica" : "—"),
+                dano && dano.it[0] === it[0] ? h("div", { style: { flexBasis: "100%", display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", background: T.bg, borderRadius: "8px", padding: "6px 8px" } },
+                  h("input", { "data-vo-dano-txt": it[0], autoFocus: true, value: txt, onChange: (e) => setTxt(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") confirmarDano(null); }, placeholder: "Qué le pasa (p. ej. rayada, no cierra)", style: { ...I, flex: "1 1 240px", padding: "5px 8px" } }),
+                  h("button", { "data-vo-dano-ok": it[0], disabled: trab || !txt.trim(), onClick: () => confirmarDano(null), style: btn(T, "p") }, "Añadir a reparaciones"),
+                  alq.length ? h("button", { "data-vo-dano-mismo": it[0], disabled: trab, onClick: () => confirmarDano(alq[0]), style: btn(T, "s") }, "Es el de alquiler (ya está)") : null,
+                  h("button", { onClick: () => setDano(null), style: btn(T, "s") }, "×")) : null); })) : null); }),
+      msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: T.danger } }, msg) : null));
+  }
+
+  // Daños y reparaciones: los de alquiler sin reparar, los del checklist y los que se añadan.
+  function TrabajosVO({ T, m, xs, puede, fin, onChanged, volverSiHaceFalta }) {
+    const I = inp(T);
+    const [reparando, setReparando] = useState(null); const [nx, setNx] = useState({ descripcion: "", pieza: "no_necesita" }); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
+    const lista = xs.filter((x) => x.clase !== "extra" && (x.estado === "activo" || x.estado === "desmontar"));
+    const quitados = xs.filter((x) => x.clase !== "extra" && x.estado === "quitado");
+    const p = progreso(lista);
+    const up = async (x, patch) => { const { error } = await sb().from("montaje_extras").update(patch).eq("id", x.id); if (error) setMsg("No se pudo guardar: " + error.message); onChanged && onChanged(); };
+    const add = async () => { if (!nx.descripcion.trim()) return; setTrab(true);
+      const { error } = await sb().from("montaje_extras").insert({ montaje_id: m.id, clase: "dano", descripcion: nx.descripcion.trim(), pieza: nx.pieza, orden: 800 + xs.length });
+      setTrab(false); if (error) { setMsg("No se pudo añadir: " + error.message); return; } await volverSiHaceFalta(`se añadió la reparación “${nx.descripcion.trim()}”`); setNx({ descripcion: "", pieza: "no_necesita" }); onChanged && onChanged(); };
+    const td = { padding: "7px 6px", borderBottom: `1px solid ${T.border}`, fontSize: "13.5px", verticalAlign: "middle" };
+    const origen = (x) => x.clase === "checklist" ? h(Chip, { c: "violeta" }, "Checklist") : x.dano_ref ? h(Chip, { c: x.estado_alquiler === "ASUMIDO" ? "ambar" : "azul" }, `Alquiler · ${String(x.estado_alquiler || "").toLowerCase()}`) : h(Chip, { c: "gris" }, "Añadido");
+    return h(Box, { T }, h("div", { "data-vo-trabajos": `${p.montados}/${p.total}` },
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" } }, h(Lbl, { T }, `Daños y reparaciones (${p.total})`), h("div", { style: { width: "220px" } }, h(Barra, { T, p, que: "reparaciones hechas" }))),
+      h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "6px" } }, "Los daños que trajo de alquiler sin reparar (también los asumidos) se reparan antes de vender. «Se vende así» lo deja fuera."),
+      lista.length ? h("table", { style: { width: "100%", borderCollapse: "collapse" } }, h("tbody", null, lista.map((x) => h(React.Fragment, { key: x.id },
+        h("tr", { "data-vo-trabajo": x.descripcion, style: { opacity: x.decision === "tal_cual" ? 0.55 : 1 } },
+          h("td", { style: td }, h("span", { style: { fontWeight: 700 } }, x.descripcion), " ", origen(x),
+            x.zona || x.gravedad ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, [x.zona, x.gravedad ? x.gravedad.toLowerCase() : null].filter(Boolean).join(" · ")) : null,
+            x.montado_at ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `Reparado por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
+          h("td", { style: { ...td, width: "130px" } }, x.montado_at || fin ? null : h("select", { "aria-label": `Decisión: ${x.descripcion}`, "data-vo-decision": x.descripcion, value: x.decision, onChange: (e) => up(x, { decision: e.target.value }), style: { ...I, padding: "4px 6px", fontSize: "12.5px" } },
+            h("option", { value: "reparar" }, "Reparar"), h("option", { value: "tal_cual" }, "Se vende así"))),
+          h("td", { style: { ...td, width: "130px" } }, x.montado_at || fin || x.decision === "tal_cual" ? null : h("select", { "aria-label": `Pieza: ${x.descripcion}`, value: x.pieza, onChange: (e) => up(x, { pieza: e.target.value }), style: { ...I, padding: "4px 6px", fontSize: "12.5px", borderColor: x.pieza === "por_pedir" ? CH.ambar.bd : x.pieza === "pedida" ? CH.azul.bd : x.pieza === "recibida" ? CH.verde.bd : T.borderHi } },
+            h("option", { value: "no_necesita" }, "Sin pieza"), PIEZA_SEL.map(([k, l]) => h("option", { key: k, value: k }, l)))),
+          h("td", { style: { ...td, width: "210px", textAlign: "right", whiteSpace: "nowrap" } }, fin ? (x.montado_at ? h(Chip, { c: "verde" }, "✓ REPARADO") : null)
+            : x.montado_at ? h("span", { "data-vo-reparado-ok": x.descripcion, title: "Pulsa para desmarcar", onClick: () => { if (window.confirm(`¿Desmarcar “${x.descripcion}” como reparado?`)) up(x, { montado_at: null, mecanicos: null }); }, style: { cursor: "pointer", marginRight: "8px" } }, h(Chip, { c: "verde" }, "✓ REPARADO"))
+            : x.decision === "tal_cual" ? null
+            : h("button", { "data-vo-reparado": x.descripcion, disabled: !puede, title: puede ? "Marcar como reparado (eliges quién)" : "Ahora no se puede marcar", onClick: () => setReparando(reparando === x.id ? null : x.id), style: { ...btn(T, "p"), fontSize: "11.5px", marginRight: "8px", ...(puede ? { background: CH.verde.fg, borderColor: CH.verde.fg } : { opacity: 0.45 }) } }, "✓ REPARADO"),
+            !fin && !x.montado_at ? h("button", { "data-vo-quitar": x.descripcion, onClick: () => { if (window.confirm(`¿Quitar “${x.descripcion}” de la lista? Queda en el historial.`)) up(x, { estado: "quitado" }); }, style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar") : null)),
+        reparando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], ok: "Marcar reparado", onOk: async (mecs) => { setReparando(null); await up(x, { montado_at: new Date().toISOString(), mecanicos: mecs }); }, onCancel: () => setReparando(null) }))) : null)))) : h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Sin daños ni reparaciones."),
+      !fin ? h("div", { style: { display: "grid", gridTemplateColumns: "1fr 150px auto", gap: "6px", marginTop: "10px" } },
+        h("input", { value: nx.descripcion, onChange: (e) => setNx((o) => ({ ...o, descripcion: e.target.value })), onKeyDown: (e) => { if (e.key === "Enter") add(); }, placeholder: "Otra reparación o revisión (p. ej. Cambiar neumáticos delanteros)", "aria-label": "Nueva reparación", style: I }),
+        h("select", { value: nx.pieza, onChange: (e) => setNx((o) => ({ ...o, pieza: e.target.value })), "aria-label": "Pieza de la reparación", style: I }, h("option", { value: "no_necesita" }, "Sin pieza"), PIEZA_SEL.map(([k, l]) => h("option", { key: k, value: k }, l))),
+        h("button", { "data-vo-add": "1", disabled: trab || !nx.descripcion.trim(), onClick: add, style: btn(T, "p") }, "Añadir")) : null,
+      quitados.length ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: T.inkSoft } }, h("b", null, "Quitados: "), quitados.map((x) => h("span", { key: x.id, style: { marginRight: "10px" } }, h("span", { style: { textDecoration: "line-through" } }, x.descripcion),
+        !fin ? h("button", { onClick: () => up(x, { estado: "activo" }), style: { border: "none", background: "transparent", color: T.rust, cursor: "pointer", fontSize: "12px", fontWeight: 700 } }, "volver a poner") : null))) : null,
+      msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: T.danger } }, msg) : null));
   }
 
   // ---------- selector de mecánicos (varios a la vez) ----------
@@ -425,7 +617,9 @@
   async function proponerReparto(C, m, horasFalta) {
     const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
     const desde = labDespues(C, hoy);
-    const entrega = C.deKey(m.fecha_entrega); let limite = entrega; for (let i = 0; i <= MARGEN_DIAS; i++) limite = labAntes(C, limite);
+    let limite;
+    if (m.fecha_entrega) { limite = C.deKey(m.fecha_entrega); for (let i = 0; i <= MARGEN_DIAS; i++) limite = labAntes(C, limite); }
+    else limite = addDia(desde, BUSCAR_MAS_DIAS); // sin fecha de entrega (p. ej. preparación de un VO): lo antes posible
     const hasta = addDia(limite > desde ? limite : desde, BUSCAR_MAS_DIAS);
     const R = await C.cupoRango(C.keyD(desde), C.keyD(hasta));
     const { data } = await sb().from("citas").select("id,inicio,fin,todo_dia,mecanico,estado,tipo").eq("estado", "programada").gte("inicio", desde.toISOString()).lt("inicio", addDia(hasta, 1).toISOString()).limit(5000);
@@ -443,7 +637,7 @@
     const ult = filas.length ? filas[filas.length - 1].k : null;
     const tarde = !!(ult && C.deKey(ult) > limite);
     let fechaPosible = null; if (ult) { let x = C.deKey(ult); for (let i = 0; i <= MARGEN_DIAS; i++) x = labDespues(C, x); fechaPosible = C.keyD(x); }
-    return { filas, completo: falta <= 0, tarde, limite: C.keyD(limite), fechaPosible };
+    return { filas, completo: falta <= 0, tarde, limite: C.keyD(limite), fechaPosible, sinEntrega: !m.fecha_entrega };
   }
 
   function PlanMontaje({ T, m, onChanged }) {
@@ -496,7 +690,7 @@
     };
     const faltaH = total ? Math.max(0, Math.round((total - resH) * 100) / 100) : 0;
     const proponer = async () => { setMsg(""); setF(null);
-      if (!m.fecha_entrega) { setMsg("Pon antes la fecha de entrega (en «Datos del expediente»)."); return; }
+      if (!m.fecha_entrega && !esVO(m)) { setMsg("Pon antes la fecha de entrega (en «Datos del expediente»)."); return; }
       setTrab(true); try { setProp(await proponerReparto(C, m, faltaH)); } catch (e) { setMsg("No se pudo calcular: " + (e.message || e)); } setTrab(false); };
     const reservarTodo = async () => {
       setTrab(true); setMsg(""); let n = 0; const v = m.vehiculo || {};
@@ -519,13 +713,13 @@
         c.estado === "programada" ? h("button", { "data-vn-bloque-anular": c.id, onClick: () => anular(c), style: { ...btn(T, "s"), padding: "2px 8px", fontSize: "12px", color: T.inkSoft } }, "Anular") : null); };
     const bq = f ? C.bloquesDe(f.mecanico) : [];
     return h(Box, { T }, h("div", { "data-vn-plan": "1" },
-      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h(Lbl, { T }, montado ? "Horas del montaje" : "Planificar montaje · huecos del taller"),
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h(Lbl, { T }, montado ? (esVO(m) ? "Horas de taller" : "Horas del montaje") : esVO(m) ? "Planificar taller · preparación y montaje" : "Planificar montaje · huecos del taller"),
         h("button", { onClick: () => irA("calendario", { acllar_cal_ir: vivas.length ? vivas[0].inicio : new Date().toISOString() }), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Ver calendario →")),
       h("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginBottom: "8px" } },
-        h("label", { style: { fontSize: "13px", fontWeight: 700 } }, montado ? "Horas que llevó el montaje" : "Horas de montaje estimadas"),
+        h("label", { style: { fontSize: "13px", fontWeight: 700 } }, montado ? (esVO(m) ? "Horas que llevó" : "Horas que llevó el montaje") : esVO(m) ? "Horas de taller estimadas" : "Horas de montaje estimadas"),
         h("input", { type: "number", min: 0, step: 0.5, "aria-label": "Horas de montaje estimadas", "data-vn-horas": "1", value: horas, onChange: (e) => setHoras(e.target.value), placeholder: "p. ej. 24", style: { ...I, width: "90px" } }),
         String(horas) !== String(m.horas_montaje != null ? m.horas_montaje : "") ? h("button", { "data-vn-horas-ok": "1", onClick: guardarHoras, style: { ...btn(T, "s"), padding: "4px 10px" } }, "Guardar") : null,
-        montado ? h("span", { "data-vn-plan-montado": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, "Ya montado: quedan como referencia para estimar los próximos. No ocupan huecos.")
+        montado ? h("span", { "data-vn-plan-montado": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, esVO(m) ? "Preparación hecha: quedan como referencia. Si el comprador pide accesorios, se vuelve a planificar." : "Ya montado: quedan como referencia para estimar los próximos. No ocupan huecos.")
         : total ? h("span", { "data-vn-plan-resumen": `${resHuecos}/${necHuecos}`, style: { fontSize: "13px", fontWeight: 700, color: resHuecos >= necHuecos ? T.ok : T.warn } },
           `Reservado: ${resHuecos} de ${necHuecos} huecos · ${fmtH(resH)} de ${fmtH(total)}`) : h("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Cada hueco son hasta 4 h de un mecánico.")),
       !montado && total && resHuecos < necHuecos ? h("div", { style: { fontSize: "12.5px", color: T.warn, marginBottom: "6px" } }, `Faltan ${necHuecos - resHuecos} hueco${necHuecos - resHuecos > 1 ? "s" : ""} por reservar${m.fecha_entrega ? ` antes de la entrega (${fFecha(m.fecha_entrega)})` : ""}.`) : null,
@@ -553,7 +747,7 @@
           h("button", { "data-vn-plan-reservar": "1", disabled: trab, onClick: () => reservar(false), style: btn(T, "p") }, trab ? "Reservando…" : `Reservar ${fmtH(horasF || 0)} · ${(horasF || 0) > C.HORAS_CORTA ? 2 : 1} hueco${(horasF || 0) > C.HORAS_CORTA ? "s" : ""}`),
           h("button", { onClick: () => { setF(null); setAviso(null); }, style: btn(T) }, "Cancelar")))
         : prop ? h("div", { "data-vn-prop": String(prop.filas.length), style: { marginTop: "10px", background: T.bg, borderRadius: "10px", padding: "10px", display: "flex", flexDirection: "column", gap: "6px" } },
-            h("b", { style: { fontSize: "13px" } }, `Propuesta: ${fmtH(prop.filas.reduce((t, o) => t + o.horas, 0))} en ${new Set(prop.filas.map((o) => o.k)).size} día${new Set(prop.filas.map((o) => o.k)).size > 1 ? "s" : ""} · montaje terminado como tarde el ${fFecha(prop.limite)} (1 día de margen antes de la entrega)`),
+            h("b", { style: { fontSize: "13px" } }, `Propuesta: ${fmtH(prop.filas.reduce((t, o) => t + o.horas, 0))} en ${new Set(prop.filas.map((o) => o.k)).size} día${new Set(prop.filas.map((o) => o.k)).size > 1 ? "s" : ""} ${prop.sinEntrega ? " · sin fecha de entrega: lo antes posible" : ` · montaje terminado como tarde el ${fFecha(prop.limite)} (1 día de margen antes de la entrega)`}`),
             !prop.filas.length ? h("div", { style: { fontSize: "13px", color: T.danger } }, "No hay huecos libres en los próximos dos meses.")
               : prop.filas.map((o, i) => { const d = C.deKey(o.k); return h("div", { key: i, "data-vn-prop-fila": `${o.k} ${o.mec}`, style: { display: "flex", gap: "10px", alignItems: "center", fontSize: "13.5px", color: C.deKey(o.k) > C.deKey(prop.limite) ? T.danger : T.ink } },
                   h("b", { style: { width: "92px" } }, `${DIAS_C[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`), h("span", { style: { width: "110px" } }, `${hhmm(o.a)}–${hhmm(o.b)}`), h("span", { style: { width: "70px", fontWeight: 700 } }, o.mec),
@@ -578,6 +772,7 @@
     const [d, setD] = useState({}); const [panel, setPanel] = useState(null); const [motivo, setMotivo] = useState(""); const [destino, setDestino] = useState("");
     const [limp, setLimp] = useState({ interior: "", exterior: "" });
     const [lavPor, setLavPor] = useState({}); // extras de lavadero: { [id]: "quién" } mientras se marca
+    const [nChk, setNChk] = useState(0); // VO: elementos del checklist de control ya revisados
     const I = inp(T);
     const cargar = async () => {
       const [a, b, c, e] = await Promise.all([
@@ -586,12 +781,16 @@
         sb().from("montaje_comprobaciones").select("*").eq("montaje_id", id).order("at", { ascending: false }),
         sb().from("crm_eventos").select("*").eq("montaje_id", id).order("at", { ascending: false }).limit(400),
       ]);
+      if (a.data && a.data.tipo === "ocasion") { const k = await sb().from("vo_checklist").select("id").eq("montaje_id", id); setNChk((k.data || []).length); }
       setM(a.data); setXs(b.data || []); setComps(c.data || []); setEv((e.data || []).filter((x) => x.tipo !== "bitacora" && x.tipo !== "nota")); setBitKey((k) => k + 1);
       if (a.data) { const v = a.data.vehiculo || {}; setD({ modelo: v.modelo || "", bastidor: v.bastidor || "", matricula: v.matricula || "", comercial: a.data.comercial || "", mecanico: a.data.mecanico || "", fecha_entrega: a.data.fecha_entrega || "", notas: a.data.notas || "" }); }
     };
     useEffect(() => { cargar(); }, [id]);
-    if (!m) return h(Drawer, { T, onClose, width: 900, label: "Expediente vehículo nuevo" }, h("div", { style: { padding: "24px", color: T.inkSoft } }, "Cargando…"));
-    const s = est(m.estado), p = progreso(xs), av = avisos(m, xs);
+    if (!m) return h(Drawer, { T, onClose, width: 900, label: "Expediente vehículo" }, h("div", { style: { padding: "24px", color: T.inkSoft } }, "Cargando…"));
+    const vo = esVO(m), s = estM(m), p = progreso(xs), av = avisos(m, xs);
+    const pPrep = progreso(xs.filter((x) => x.clase !== "extra"));
+    const puedeReparar = vo && !s.fin && !NO_TRABAJA_VO.includes(m.estado);
+    const FS = vo ? FASES_VO : FASES;
     const puedeMontar = ["en_montaje"].includes(m.estado);
     const upd = async (patch, texto) => {
       setTrab(true); setMsg("");
@@ -643,7 +842,7 @@
       if (!Object.keys(patch).length) { setMsg("No hay cambios."); return; }
       upd(patch, "Guardado.");
     };
-    const activosTodos = xs.filter((x) => x.estado === "activo" || x.estado === "desmontar");
+    const activosTodos = xs.filter((x) => (x.estado === "activo" || x.estado === "desmontar") && (!vo || x.clase === "extra"));
     const activos = activosTodos.filter((x) => !(x.estado === "activo" && (esLav(x) || esOfi(x))));
     const deLavadero = activosTodos.filter((x) => x.estado === "activo" && esLav(x));
     const deOficina = activosTodos.filter((x) => x.estado === "activo" && esOfi(x));
@@ -656,35 +855,50 @@
       if (m.estado === "limpieza" && !quedan && m.limpieza_interior_at && m.limpieza_exterior_at) await upd({ estado: "listo" }, "Lavadero completo: listo para entregar.");
       else { await cargar(); onChanged && onChanged(); }
     };
-    const fuera = xs.filter((x) => x.estado === "quitado" || x.estado === "desmontado");
+    const fuera = xs.filter((x) => (x.estado === "quitado" || x.estado === "desmontado") && (!vo || x.clase === "extra"));
     const td = { padding: "7px 6px", borderBottom: `1px solid ${T.border}`, fontSize: "13.5px", verticalAlign: "middle" };
-    const fase = (i) => { const done = s.fin ? m.estado === "entregado" : s.f != null && i < s.f, cur = i === s.f && !s.fin; return h("div", { key: i, style: { borderRadius: "6px", padding: "6px 2px", background: cur ? T.rust : done ? CH.verde.bg : T.bgAlt || T.bg, color: cur ? "#fff" : done ? CH.verde.fg : T.inkSoft } }, FASES[i]); };
+    const fase = (i) => { const done = s.fin ? m.estado === "entregado" : s.f != null && i < s.f, cur = i === s.f && !s.fin; return h("div", { key: i, style: { borderRadius: "6px", padding: "6px 2px", background: cur ? T.rust : done ? CH.verde.bg : T.bgAlt || T.bg, color: cur ? "#fff" : done ? CH.verde.fg : T.inkSoft } }, FS[i]); };
+    // VO: cancelar la venta devuelve el vehículo a la venta; los accesorios sin montar de ese comprador se quitan
+    const cancelarVentaVO = async () => {
+      await anotar(m, `Venta cancelada${m.cliente ? " (" + nombreCli(m.cliente) + ")" : ""}: ${motivo.trim()}. El vehículo vuelve a estar a la venta.`);
+      const sinMontar = xs.filter((x) => x.clase === "extra" && x.estado === "activo" && !x.montado_at);
+      for (const x of sinMontar) await sb().from("montaje_extras").update({ estado: "quitado" }).eq("id", x.id);
+      if (await upd({ estado: pPrep.pendientes ? "preparacion" : "listo_venta", cliente_id: null, comercial: null, fecha_entrega: null, fecha_senal: null, pagado_at: null, montaje_sin_pagar: false }, "Venta cancelada: vuelve a estar a la venta.")) { setPanel(null); setMotivo(""); }
+    };
 
-    return h(Drawer, { T, onClose, width: 900, label: "Expediente vehículo nuevo" },
+    return h(Drawer, { T, onClose, width: 900, label: vo ? "Expediente vehículo de ocasión" : "Expediente vehículo nuevo" },
       h("div", { style: { background: T.surface, padding: "18px 22px", borderBottom: `1px solid ${T.border}`, display: "flex", flexDirection: "column", gap: "6px" } },
         h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" } },
-          h("span", { style: { fontSize: "12px", color: T.inkSoft, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".06em" } }, `${(m.vehiculo || {}).flota ? "Vehículo de la flota de alquiler (" + m.vehiculo.flota + ")" : "Vehículo nuevo"} · comercial ${m.comercial || "—"}${m.mecanico ? " · mecánico " + m.mecanico : ""}`),
+          h("span", { style: { fontSize: "12px", color: T.inkSoft, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".06em" } }, vo ? `Vehículo de ocasión · ex flota de alquiler ${(m.vehiculo || {}).flota || ""}${m.km ? " · " + Number(m.km).toLocaleString("es-ES") + " km" : ""}${m.comercial ? " · comercial " + m.comercial : ""}${m.mecanico ? " · mecánico " + m.mecanico : ""}`
+            : `${(m.vehiculo || {}).flota ? "Vehículo de la flota de alquiler (" + m.vehiculo.flota + ")" : "Vehículo nuevo"} · comercial ${m.comercial || "—"}${m.mecanico ? " · mecánico " + m.mecanico : ""}`),
           h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×")),
         h("div", { style: { fontFamily: F.display, fontSize: "24px", fontWeight: 800 } }, h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, m.numero), " · ", (m.vehiculo || {}).modelo || "—"),
         h("div", { style: { fontSize: "13.5px", color: T.inkSoft, display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" } },
           (m.vehiculo || {}).bastidor ? h("span", null, "Bastidor ", h("b", { style: { fontFamily: "'JetBrains Mono', monospace", color: T.ink } }, m.vehiculo.bastidor)) : h(Chip, { c: "ambar" }, "Falta el bastidor"),
           (m.vehiculo || {}).matricula ? h("span", null, "Matrícula ", h("b", { style: { color: T.ink } }, m.vehiculo.matricula)) : null,
-          h("span", null, `Señal ${fFecha(m.fecha_senal)}`), m.pagado_at ? h("span", null, `· Pagado ${fFecha(m.pagado_at)}`) : null,
-          h("span", null, m.fecha_entrega ? `· Entrega comprometida ${fFecha(m.fecha_entrega)}` : "· Sin fecha de entrega")),
+          vo && !m.fecha_senal ? h("span", null, "Sin comprador") : h("span", null, `${vo ? "Vendido / señal" : "Señal"} ${fFecha(m.fecha_senal)}`), m.pagado_at ? h("span", null, `· Pagado ${fFecha(m.pagado_at)}`) : null,
+          h("span", null, m.fecha_entrega ? `· Entrega comprometida ${fFecha(m.fecha_entrega)}` : vo && !m.fecha_senal ? "" : "· Sin fecha de entrega")),
+        vo && m.hq_bloqueo && m.hq_bloqueo.descripcion ? h("div", { "data-vo-hq": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, `En HQ: bloqueo «${m.hq_bloqueo.descripcion}» desde el ${fFecha(String(m.hq_bloqueo.inicio || "").slice(0, 10))}${m.hq_bloqueo.fin ? " hasta el " + fFecha(String(m.hq_bloqueo.fin).slice(0, 10)) : ""}.`) : null,
         m.factura_bc ? h("div", { "data-vn-factura": m.factura_bc, style: { fontSize: "13.5px", color: T.inkSoft, display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" } },
           h("span", null, "Factura ", h("b", { style: { fontFamily: "'JetBrains Mono', monospace", color: T.ink } }, m.factura_bc), m.factura_fecha ? ` · ${fFecha(m.factura_fecha)}` : ""),
           m.factura_total != null ? h("span", null, `· ${eur(m.factura_total)} IVA incl.`) : null,
           h(Chip, { c: m.factura_pagada ? "verde" : "ambar" }, m.factura_pagada ? "Pagada en BC" : "Pendiente de pago en BC"),
           m.pedido_venta_bc ? h("span", null, "Pedido ", h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, m.pedido_venta_bc)) : null)
-          : h("div", { style: { fontSize: "12.5px", color: T.inkFaint } }, "Sin factura de venta de BC todavía: se vinculará sola al registrarse en BC (por el bastidor o la matrícula)."),
+          : vo && !m.cliente_id ? null : h("div", { style: { fontSize: "12.5px", color: T.inkFaint } }, "Sin factura de venta de BC todavía: se vinculará sola al registrarse en BC (por el bastidor o la matrícula)."),
         m.cliente ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px" } }, h("b", null, nombreCli(m.cliente)), h(ChipCli, { c: m.cliente }), U.telsDe(m.cliente).length ? h("span", { style: { color: T.inkSoft } }, U.telsDe(m.cliente).join(" · ")) : null,
           h("button", { onClick: () => irA("clientes", { acllar_crm_abrir_cliente: m.cliente_id }), style: btn(T, "s") }, "Ficha del cliente →")) : null),
       h("div", { style: { padding: "16px 22px 40px", display: "flex", flexDirection: "column", gap: "14px" } },
         // ---- recorrido y siguiente paso
         h(Box, { T }, h(Lbl, { T }, "Recorrido"),
-          h("div", { style: { display: "grid", gridTemplateColumns: "repeat(6, minmax(0,1fr))", gap: "4px", fontSize: "10.5px", fontWeight: 700, textAlign: "center", marginBottom: "12px" } }, FASES.map((_, i) => fase(i))),
+          h("div", { style: { display: "grid", gridTemplateColumns: `repeat(${FS.length}, minmax(0,1fr))`, gap: "4px", fontSize: "10.5px", fontWeight: 700, textAlign: "center", marginBottom: "12px" } }, FS.map((_, i) => fase(i))),
           h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } }, h(Chip, { c: s.c, style: { fontSize: "13px" } }, s.l), av.map((a, i) => h(Chip, { key: i, c: a.c }, a.t))),
           !s.fin ? h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" } },
+            vo && m.estado === "preparacion" ? h(React.Fragment, null,
+              h("button", { "data-vo-listo": "1", disabled: trab || pPrep.pendientes > 0 || nChk < CHECK_VO_N, onClick: () => upd({ estado: "listo_venta" }, "Preparación terminada: listo para vender."), style: { ...btn(T, "p"), textAlign: "left" } }, "→ Preparación terminada: listo para vender"),
+              pPrep.pendientes || nChk < CHECK_VO_N ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, [nChk < CHECK_VO_N ? `Checklist: faltan ${CHECK_VO_N - nChk} de ${CHECK_VO_N}` : null, pPrep.pendientes ? `${pPrep.pendientes} reparaci${pPrep.pendientes > 1 ? "ones" : "ón"} por hacer` : null].filter(Boolean).join(" · ") + ".") : null) : null,
+            vo && ["preparacion", "listo_venta"].includes(m.estado) ? (panel === "vendido"
+              ? h(VendidoVO, { T, m, onCancel: () => setPanel(null), onDone: async () => { setPanel(null); setMsg("Marcado como vendido."); await cargar(); onChanged && onChanged(); } })
+              : h("button", { "data-vo-vender": "1", onClick: () => setPanel("vendido"), style: { ...btn(T, m.estado === "listo_venta" ? "p" : "s"), textAlign: "left", alignSelf: m.estado === "listo_venta" ? "stretch" : "flex-start" } }, m.estado === "listo_venta" ? "→ Vendido (hay comprador)" : "Vendido antes de terminar la preparación…")) : null,
             m.estado === "senado" ? h(React.Fragment, null,
               h("button", { "data-vn-pagado": "1", disabled: trab, onClick: () => upd({ estado: "pagado", pagado_at: new Date().toISOString() }, "Marcado como pagado: ya se puede montar."), style: { ...btn(T, "p"), textAlign: "left" } }, "→ Pagado (pago completo recibido)"),
               panel === "sinpagar" ? h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" } }, h(Field, { T, label: "Por qué se empieza sin estar pagado", style: { flex: 1 } }, h("input", { "data-vn-sinpagar-motivo": "1", value: motivo, onChange: (e) => setMotivo(e.target.value), style: I })),
@@ -692,10 +906,11 @@
                 : h("button", { "data-vn-sinpagar": "1", onClick: () => setPanel("sinpagar"), style: { ...btn(T, "s"), alignSelf: "flex-start", color: T.inkSoft } }, "Empezar montaje sin estar pagado…")) : null,
             m.estado === "pagado" ? h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" } },
               h(Field, { T, label: "Mecánico asignado" }, h("select", { value: d.mecanico || "", onChange: (e) => setD((x) => ({ ...x, mecanico: e.target.value })), "aria-label": "Mecánico asignado", style: { ...I, width: "auto" } }, h("option", { value: "" }, "—"), MECANICOS.map((x) => h("option", { key: x, value: x }, x)))),
-              h("button", { "data-vn-empezar": "1", disabled: trab, onClick: () => upd({ estado: "en_montaje", mecanico: d.mecanico || m.mecanico || null }, "Montaje empezado."), style: btn(T, "p") }, "→ Empezar montaje")) : null,
+              h("button", { "data-vn-empezar": "1", disabled: trab, onClick: () => upd({ estado: "en_montaje", mecanico: d.mecanico || m.mecanico || null }, "Montaje empezado."), style: btn(T, "p") }, "→ Empezar montaje"),
+              vo && !p.pendientes ? h("button", { "data-vo-nada": "1", disabled: trab, onClick: () => upd({ estado: "comp_mecanico" }, "Nada que montar ni reparar: falta la comprobación del mecánico."), style: btn(T, "s") }, "→ Nada que montar: comprobación del mecánico") : null) : null,
             m.estado === "en_montaje" ? h(React.Fragment, null,
               h("button", { "data-vn-fin-montaje": "1", disabled: trab || p.pendientes > 0, onClick: () => upd({ estado: "comp_mecanico" }, "Montaje terminado: falta la comprobación del mecánico."), style: { ...btn(T, "p"), textAlign: "left" } }, "→ Montaje terminado: comprobación del mecánico"),
-              p.pendientes ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, `Quedan ${p.pendientes} extra${p.pendientes > 1 ? "s" : ""} por montar o desmontar.`) : null) : null,
+              p.pendientes ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, vo ? `Quedan ${p.pendientes} trabajo${p.pendientes > 1 ? "s" : ""} (extras o reparaciones) por hacer.` : `Quedan ${p.pendientes} extra${p.pendientes > 1 ? "s" : ""} por montar o desmontar.`) : null) : null,
             m.estado === "comp_mecanico" ? h(Comprobacion, { T, tipo: "mecanico", m, trab, onHecho: comprobar }) : null,
             m.estado === "comp_jefe" ? h(Comprobacion, { T, tipo: "jefe", m, trab, onHecho: comprobar }) : null,
             m.estado === "comp_comercial" ? h(Comprobacion, { T, tipo: "comercial", m, trab, onHecho: comprobar }) : null,
@@ -707,26 +922,32 @@
               p.lavTotal ? h("div", { "data-vn-lav-pend": String(p.lavPend), style: { fontSize: "12.5px", color: p.lavPend ? T.warn : T.ok } }, p.lavPend ? `Además, en lavadero: ${p.lavPend} de ${p.lavTotal} por hacer (márcalos abajo, en «Se hacen en LAVADERO»).` : "✓ Lo de lavadero está hecho.") : null) : null,
             m.estado === "listo" ? h("button", { "data-vn-entregado": "1", disabled: trab, onClick: () => upd({ estado: "entregado", entregado_at: new Date().toISOString() }, "Vehículo entregado."), style: { ...btn(T, "p"), textAlign: "left" } }, "→ Entregado al cliente") : null,
             panel === "mover" ? h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap", background: T.bg, padding: "10px", borderRadius: "10px" } },
-              h(Field, { T, label: "Llevar al paso" }, h("select", { "data-vn-mover-destino": "1", value: destino, onChange: (e) => setDestino(e.target.value), style: { ...I, width: "auto" } }, h("option", { value: "" }, "Elige…"), Object.keys(EST).filter((k) => !EST[k].fin && k !== m.estado).map((k) => h("option", { key: k, value: k }, EST[k].l)))),
+              h(Field, { T, label: "Llevar al paso" }, h("select", { "data-vn-mover-destino": "1", value: destino, onChange: (e) => setDestino(e.target.value), style: { ...I, width: "auto" } }, h("option", { value: "" }, "Elige…"), Object.keys(EST).filter((k) => !EST[k].fin && k !== m.estado && (vo || !EST[k].vo)).map((k) => h("option", { key: k, value: k }, vo ? estM({ tipo: "ocasion", estado: k }).l : EST[k].l)))),
               h(Field, { T, label: "Por qué", style: { flex: 1 } }, h("input", { value: motivo, onChange: (e) => setMotivo(e.target.value), style: I })),
               h("button", { "data-vn-mover-ok": "1", disabled: !destino || trab, onClick: async () => { await anotar(m, `Paso cambiado a mano: ${s.l} → ${est(destino).l}${motivo.trim() ? " · " + motivo.trim() : ""}`); if (await upd({ estado: destino })) { setPanel(null); setMotivo(""); setDestino(""); } }, style: btn(T, "p") }, "Cambiar"), h("button", { onClick: () => setPanel(null), style: btn(T) }, "Cancelar"))
             : panel === "cancelar" ? h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap", background: T.bg, padding: "10px", borderRadius: "10px" } },
-              h(Field, { T, label: "Motivo de la cancelación", style: { flex: 1 } }, h("input", { "data-vn-cancelar-motivo": "1", value: motivo, onChange: (e) => setMotivo(e.target.value), style: I })),
-              h("button", { "data-vn-cancelar-ok": "1", disabled: !motivo.trim() || trab, onClick: async () => { await anotar(m, `Venta cancelada: ${motivo.trim()}`); if (await upd({ estado: "cancelado", motivo_cierre: motivo.trim() })) { setPanel(null); setMotivo(""); } }, style: { ...btn(T), color: CH.rojo.fg } }, "Cancelar venta"), h("button", { onClick: () => setPanel(null), style: btn(T) }, "Volver"))
+              h(Field, { T, label: vo && !m.cliente_id ? "Por qué ya no se vende" : "Motivo de la cancelación", style: { flex: 1 } }, h("input", { "data-vn-cancelar-motivo": "1", value: motivo, onChange: (e) => setMotivo(e.target.value), style: I })),
+              vo && m.cliente_id ? h("button", { "data-vo-cancelar-venta": "1", disabled: !motivo.trim() || trab, onClick: cancelarVentaVO, style: { ...btn(T), color: CH.rojo.fg } }, "Cancelar venta (vuelve a la venta)")
+                : h("button", { "data-vn-cancelar-ok": "1", disabled: !motivo.trim() || trab, onClick: async () => { await anotar(m, vo ? `Ya no se vende: ${motivo.trim()}` : `Venta cancelada: ${motivo.trim()}`); if (await upd({ estado: "cancelado", motivo_cierre: motivo.trim() })) { setPanel(null); setMotivo(""); } }, style: { ...btn(T), color: CH.rojo.fg } }, vo ? "Ya no se vende" : "Cancelar venta"),
+              h("button", { onClick: () => setPanel(null), style: btn(T) }, "Volver"))
+            : panel === "vendido" ? null
             : h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
               h("button", { "data-vn-mover": "1", onClick: () => { setPanel("mover"); setMotivo(""); }, style: { ...btn(T, "s"), color: T.inkSoft } }, "↺ Cambiar de paso…"),
-              h("button", { "data-vn-cancelar": "1", onClick: () => { setPanel("cancelar"); setMotivo(""); }, style: { ...btn(T, "s"), color: T.inkSoft } }, "✕ Cancelar la venta…")))
+              h("button", { "data-vn-cancelar": "1", onClick: () => { setPanel("cancelar"); setMotivo(""); }, style: { ...btn(T, "s"), color: T.inkSoft } }, vo && !m.cliente_id ? "✕ Ya no se vende…" : "✕ Cancelar la venta…")))
             : h("div", { style: { marginTop: "10px", display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } }, m.estado === "entregado" ? h("span", { style: { fontSize: "13px" } }, `Entregado el ${fLarga(m.entregado_at)}.`) : h("span", { style: { fontSize: "13px" } }, `Motivo: ${m.motivo_cierre || "—"}`),
-              h("button", { onClick: async () => { await anotar(m, "Expediente reabierto."); upd({ estado: m.pagado_at ? "en_montaje" : "senado", motivo_cierre: null }, "Reabierto."); }, style: btn(T, "s") }, "Reabrir")),
+              h("button", { onClick: async () => { await anotar(m, "Expediente reabierto."); upd({ estado: vo && !m.cliente_id ? "preparacion" : m.pagado_at ? "en_montaje" : "senado", motivo_cierre: null }, "Reabierto."); }, style: btn(T, "s") }, "Reabrir")),
           msg ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: /^No se|Indica/.test(msg) ? T.danger : T.ok } }, msg) : null),
 
         m.estado !== "cancelado" ? h(PlanMontaje, { T, m, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
 
-        h(ErroresFabrica, { T, m, upd, trab }),
+        vo ? h(ChecklistVO, { T, m, xs, editable: !s.fin, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
+        vo ? h(TrabajosVO, { T, m, xs, puede: puedeReparar, fin: s.fin, volverSiHaceFalta, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
+        vo ? null : h(ErroresFabrica, { T, m, upd, trab }),
 
         // ---- extras
-        h(Box, { T }, h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" } }, h(Lbl, { T }, `Extras a montar (${p.total})`), h("div", { style: { width: "220px" } }, h(Barra, { T, p }))),
-          !puedeMontar && !s.fin ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "6px" } }, m.estado === "senado" ? "Se podrán marcar como montados cuando el vehículo esté pagado (o se autorice empezar sin pagar)." : m.estado === "pagado" ? "Pulsa “Empezar montaje” para ir marcando lo que se monta." : "Si añades o mandas desmontar algo, el expediente vuelve a montaje.") : null,
+        h(Box, { T }, h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" } }, h(Lbl, { T }, vo ? `Accesorios del comprador · a montar (${progreso(activosTodos).total})` : `Extras a montar (${p.total})`), h("div", { style: { width: "220px" } }, h(Barra, { T, p: vo ? progreso(activosTodos) : p }))),
+          vo && !m.cliente_id ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "6px" } }, "Los añade el comercial al marcarlo como vendido, o llegan solos de la factura de venta de BC.") : null,
+          !puedeMontar && !s.fin && !(vo && !m.cliente_id) ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "6px" } }, m.estado === "senado" ? "Se podrán marcar como montados cuando el vehículo esté pagado (o se autorice empezar sin pagar)." : m.estado === "pagado" ? "Pulsa “Empezar montaje” para ir marcando lo que se monta." : "Si añades o mandas desmontar algo, el expediente vuelve a montaje.") : null,
           activos.length ? h("table", { style: { width: "100%", borderCollapse: "collapse" } }, h("tbody", null, activos.map((x) => h(React.Fragment, { key: x.id },
             h("tr", { "data-vn-extra": x.descripcion },
               h("td", { style: { ...td, width: "34px" } }, x.estado === "desmontar" ? h("span", { title: "Por desmontar" }, "⤺")
@@ -818,5 +1039,6 @@
   }
 
   window.AcllarMontajes = MontajesView;
+  window.AcllarOcasion = (props) => h(MontajesView, { ...props, tipo: "ocasion" });
   window.AcllarMontajes._test = { EST, progreso, avisos, textoEventoM };
 })();
