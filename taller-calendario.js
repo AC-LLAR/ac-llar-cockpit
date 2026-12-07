@@ -72,8 +72,17 @@
   const TIPOS = [["taller", "Cita de taller", "🔧"], ["garantia", "Garantía", "🛡"], ["recogida", "Recogida / entrega", "🚐"], ["entrega_vn", "Entrega vehículo nuevo", "🔑"], ["llamada", "Llamada", "📞"], ["bloqueo", "Bloqueo / cerrado", "⛔"], ["otro", "Otro", "•"]];
   const tipoL = (k) => (TIPOS.find((t) => t[0] === k) || [k, k || "—", "•"]);
   const ESTADOS = { programada: ["Programada", "azul"], realizada: ["Realizada", "verde"], no_presentado: ["No se presentó", "rojo"], anulada: ["Anulada", "gris"] };
-  const H0 = 7, H1 = 19, PX = 48, SNAP = 15, GUT = 52;           // cuadrícula de 7:00 a 19:00, 48 px por hora
-  const TURNOS = [[8 * 60, 14 * 60], [15 * 60, 17 * 60]];          // horario del taller, lunes a viernes
+  const H0 = 6, H1 = 19, PX = 48, SNAP = 15, GUT = 52;           // cuadrícula de 6:00 a 19:00, 48 px por hora
+  const TURNOS = [[8 * 60, 14 * 60], [15 * 60, 17 * 60]];          // horario general del taller, lunes a viernes
+  // Horario de cada mecánico (lunes a viernes). Quien no aparece aquí hace el general (8–14 y 15–17).
+  const HORARIOS = { Carlos: [[6 * 60, 14 * 60]] };
+  const TURNOS_TODOS = [[6 * 60, 14 * 60], [15 * 60, 17 * 60]];    // cuando no hay mecánico: cualquiera de los horarios
+  const turnosDe = (m) => (m ? HORARIOS[m] || TURNOS : TURNOS_TODOS);
+  // Minutos de trabajo del mecánico entre a y b (minutos del día), descontando la parada de mediodía
+  const minTrabajo = (m, a, b) => turnosDe(m).reduce((t, [x, y]) => t + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
+  // Los dos huecos del día de un mecánico: la jornada partida por la mitad de las horas de trabajo (Carlos 6–10 y 10–14; Ali y Hugo 8–12 y 12–17)
+  const bloquesDe = (m) => { const t = turnosDe(m || "Ali"), ini = t[0][0], fin = t[t.length - 1][1], mitad = minTrabajo(m || "Ali", ini, fin) / 2;
+    let corte = ini; while (corte < fin && minTrabajo(m || "Ali", ini, corte) < mitad) corte += SNAP; return [[ini, corte], [corte, fin]]; };
   const DUR_DEF = 120;                                             // duración por defecto: 2 horas
   const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
   const DIAS_C = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -90,7 +99,10 @@
   const minDe = (d) => d.getHours() * 60 + d.getMinutes();
   const conMin = (dia, m) => { const x = d0(dia); x.setMinutes(m); return x; };
   const laborable = (d) => d.getDay() >= 1 && d.getDay() <= 5;
-  const enHorario = (ini, fin) => laborable(ini) && mismo(ini, new Date(fin - 1)) && TURNOS.some(([a, b]) => minDe(ini) >= a && minDe(new Date(fin)) <= b && minDe(new Date(fin)) > minDe(ini));
+  // Dentro del horario: empieza y acaba dentro de la jornada del mecánico (la parada de mediodía puede quedar en medio)
+  const enHorario = (ini, fin, mec) => { if (!laborable(ini) || !mismo(ini, new Date(fin - 1))) return false; const a = minDe(ini), b = minDe(new Date(fin)) || 24 * 60, t = turnosDe(mec);
+    return b > a && t.some(([x, y]) => a >= x && a < y) && t.some(([x, y]) => b > x && b <= y); };
+  const txtTurnos = (t) => t.map(([a, b]) => `${a / 60 | 0}${a % 60 ? ":" + pad(a % 60) : ""}–${b / 60 | 0}${b % 60 ? ":" + pad(b % 60) : ""}`).join(" y ");
   const txtHora = (m) => `${Math.floor(m / 60)}:${pad(m % 60)}`;
   const fCorta = (d) => `${DIAS_C[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
 
@@ -200,7 +212,7 @@
         // franjas de horario y líneas de hora
         cols.map((col, ci) => h("div", { key: "bg" + ci, "data-cal-col": ci, onPointerDown: (e) => { if (e.button !== 0 || ro) return; e.preventDefault(); const p = pos(e); const m0 = snapM(p.y); set({ modo: "crear", ci: p.ci, m0, m1: m0 + SNAP, y0: p.y, movido: false }); },
           style: { position: "absolute", top: 0, bottom: 0, left: izq(ci), width: ancho, borderLeft: `1px solid ${T.border}`, cursor: ro ? "default" : "cell", background: laborable(col.dia) ? "#EDF0F5" : "#E4E8EF" } },
-          laborable(col.dia) ? TURNOS.map(([a, b]) => h("div", { key: a, style: { position: "absolute", left: 0, right: 0, top: topDe(a) + "px", height: topDe(b) - topDe(a) + "px", background: T.surface } })) : null)),
+          laborable(col.dia) ? turnosDe(col.mec).map(([a, b]) => h("div", { key: a, "data-cal-turno": `${a}-${b}`, style: { position: "absolute", left: 0, right: 0, top: topDe(a) + "px", height: topDe(b) - topDe(a) + "px", background: T.surface } })) : null)),
         Array.from({ length: H1 - H0 + 1 }, (_, i) => h("div", { key: "h" + i, style: { position: "absolute", left: 0, right: 0, top: i * PX + "px", borderTop: `1px solid ${i === 0 ? "transparent" : T.border}`, pointerEvents: "none" } },
           h("span", { style: { position: "absolute", left: "6px", top: "-8px", fontSize: "11px", color: T.inkSoft, background: T.surface, padding: "0 3px" } }, i === 0 ? "" : `${H0 + i}:00`))),
         Array.from({ length: H1 - H0 }, (_, i) => h("div", { key: "m" + i, style: { position: "absolute", left: GUT + "px", right: 0, top: i * PX + PX / 2 + "px", borderTop: `1px dashed ${T.border}`, opacity: 0.6, pointerEvents: "none" } })),
@@ -399,7 +411,8 @@
         onSaved(r.data);
       } catch (e) { setErr("No se pudo guardar: " + (e.message || e)); setGuardando(false); }
     };
-    const [a0, b0] = rango(); const fuera = !d.todo_dia && b0 > a0 && !enHorario(a0, b0);
+    const [a0, b0] = rango(); const fuera = !d.todo_dia && b0 > a0 && !enHorario(a0, b0, d.mecanico);
+    const bq = bloquesDe(d.mecanico); const tTxt = (a, b) => txtTurnos([[a, b]]);
     const nombreSel = cli ? nombreCli(cli) : selBC ? selBC.nombre : null;
     return h("div", { role: "dialog", "aria-label": inicial.id ? "Cambiar cita" : "Nueva cita", style: { position: "fixed", inset: 0, zIndex: 1260, display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "30px 12px" } },
       h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
@@ -415,9 +428,9 @@
           h("label", { style: { display: "flex", gap: "6px", alignItems: "center", fontSize: "13px", paddingBottom: "10px", whiteSpace: "nowrap" } }, h("input", { type: "checkbox", "aria-label": "Todo el día", checked: d.todo_dia, onChange: setK("todo_dia") }), "Todo el día")),
         d.todo_dia ? null : h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
           [[30, "30 min"], [60, "1 h"], [120, "2 h"], [180, "3 h"], [240, "4 h"]].map(([m, l]) => h("button", { key: m, type: "button", onClick: () => durar(m), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, l)),
-          h("button", { type: "button", onClick: () => franja(8 * 60, 14 * 60), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Mañana 8–14"),
-          h("button", { type: "button", onClick: () => franja(15 * 60, 17 * 60), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Tarde 15–17")),
-        fuera ? h("div", { "data-cal-fuera": "1", style: { fontSize: "12.5px", color: T.warn } }, "Fuera del horario del taller (lunes a viernes, 8–14 y 15–17).") : null,
+          [["1", "Hueco 1 · " + tTxt(bq[0][0], bq[0][1]), bq[0]], ["2", "Hueco 2 · " + tTxt(bq[1][0], bq[1][1]), bq[1]], ["dia", "Día entero " + tTxt(bq[0][0], bq[1][1]), [bq[0][0], bq[1][1]]]].map(([k, l, [a, b]]) =>
+            h("button", { key: k, type: "button", "data-cal-hueco": k, onClick: () => franja(a, b), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, l))),
+        fuera ? h("div", { "data-cal-fuera": "1", style: { fontSize: "12.5px", color: T.warn } }, `Fuera del horario ${d.mecanico ? "de " + d.mecanico : "del taller"} (lunes a viernes, ${txtTurnos(turnosDe(d.mecanico || null))}).`) : null,
         // mecánico
         h("div", null, h(Lbl, { T }, "Mecánico"),
           h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
@@ -833,6 +846,6 @@
   }
 
   window.AcllarCalendario = Calendario;
-  window.AcllarCalendario.cupo = { cupoRango, comprobarCupo, resumenCupo, keyD, huecosDe };
-  window.AcllarCalendario._test = { aItems, carriles, enHorario, msgRecordatorio, MECANICOS, colorMec };
+  window.AcllarCalendario.cupo = { cupoRango, comprobarCupo, resumenCupo, keyD, deKey, huecosDe, MEC_CUPO, HUECOS_MEC, HORAS_CORTA, turnosDe, bloquesDe, minTrabajo, txtTurnos, enHorario, conMin, laborable, esAdmin: esAdminCal };
+  window.AcllarCalendario._test = { aItems, carriles, enHorario, msgRecordatorio, MECANICOS, colorMec, bloquesDe, minTrabajo, turnosDe };
 })();
