@@ -441,21 +441,29 @@
   const NOMBRE_A_COD = {}; Object.entries(CODIGOS_VO).forEach(([c, v]) => { const k = normTxt(v.nombre); if (!NOMBRE_A_COD[k]) NOMBRE_A_COD[k] = c; });
   const codTrabajo = (x) => (x.codigo && CODIGOS_VO[x.codigo] ? x.codigo : NOMBRE_A_COD[normTxt(x.zona)] || null);
   const vivoT = (x) => x.clase !== "extra" && (x.estado === "activo" || x.estado === "desmontar");
+  // Qué daño tiene exactamente (lo que se apuntó en alquiler): tipo, gravedad, cuándo, cómo se repara, piezas
+  const REPARA_VO = { propio: "en el taller", "in-situ": "in situ", externo: "en taller externo" };
+  const tipoDano = (x) => (x.detalle && x.detalle.tipo) || String(x.descripcion || "").split(" — ").slice(1).join(" — ") || x.descripcion;
+  const detalleDano = (x) => { const d = x.detalle || {}; return [x.gravedad ? String(x.gravedad).toLowerCase() : null, d.ubicacion, d.notas, d.detectado ? "detectado el " + fFecha(String(d.detectado).slice(0, 10)) : null,
+    d.reparacion ? "reparación " + (REPARA_VO[d.reparacion] || d.reparacion) : null, d.horas ? d.horas + " h" : null].filter(Boolean).join(" · "); };
+  const piezasDano = (x) => ((x.detalle && x.detalle.piezas) || []).filter((q) => q.codigo || q.descripcion).map((q) => `${q.descripcion || ""}${q.codigo ? ` (${q.codigo})` : ""}`.trim()).join("; ");
+  const fotosDano = (x, fotos) => (x.detalle && x.detalle.foto_key && fotos && fotos[x.detalle.foto_key]) || [];
   // Elementos revisados: con resultado apuntado, o con un daño registrado (ya se sabe cómo está)
   function revisadosVO(filas, xs) { const s = new Set((filas || []).map((f) => f.codigo)); (xs || []).forEach((x) => { if (vivoT(x)) { const c = codTrabajo(x); if (c) s.add(c); } }); return [...s].filter((c) => CODIGOS_VO[c]).length; }
 
-  // Hoja imprimible para el mecánico: mismo listado, con casillas, los daños conocidos y lo ya hecho
-  function imprimirRevisionVO(m, filas, xs) {
+  // Hoja imprimible para el mecánico: mismo listado, con casillas, los daños conocidos (con detalle y fotos) y lo ya hecho
+  function hojaRevisionVO(m, filas, xs, fotos) {
     const e = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const v = m.vehiculo || {}, de = (c) => (filas || []).find((f) => f.codigo === c);
     const vivos = (xs || []).filter(vivoT), porCod = {}; const otros = [];
     vivos.forEach((x) => { const c = codTrabajo(x); if (c) (porCod[c] = porCod[c] || []).push(x); else otros.push(x); });
     const box = (on) => `<span class="b">${on ? "✕" : ""}</span>`;
-    const dano = (x) => `<tr class="d"><td colspan="4">↳ ${x.dano_ref ? "Daño de alquiler" : "Daño"}: <b>${e(x.descripcion)}</b>${x.gravedad ? " · " + e(String(x.gravedad).toLowerCase()) : ""}${x.pieza === "por_pedir" ? " · pieza SIN STOCK" : x.pieza === "pedida" ? " · pieza YA PEDIDA" : x.pieza === "recibida" ? " · pieza EN STOCK" : ""}</td>
-      <td class="op">${x.montado_at ? `✓ Reparado (${e((x.mecanicos || []).join(", "))} ${e(fFecha(String(x.montado_at).slice(0, 10)))})` : x.decision === "tal_cual" ? "Se vende así" : `${box(false)} Reparado &nbsp; ${box(false)} Ya no está &nbsp; ${box(false)} Se vende así`}</td></tr>`;
+    const dano = (x) => { const fs = fotosDano(x, fotos).slice(0, 3), pz = piezasDano(x), dt = detalleDano(x);
+      return `<tr class="d"><td colspan="4">↳ ${x.dano_ref ? "Daño de alquiler" : x.clase === "checklist" ? "Daño encontrado en la revisión" : "Reparación"}: <b>${e(codTrabajo(x) ? tipoDano(x) : x.descripcion)}</b>${dt ? `<div class="det">${e(dt)}</div>` : ""}${pz || x.pieza !== "no_necesita" ? `<div class="det">Pieza: ${e(pz || "—")}${x.pieza === "por_pedir" ? " · SIN STOCK" : x.pieza === "pedida" ? " · YA PEDIDA" : x.pieza === "recibida" ? " · EN STOCK" : ""}</div>` : ""}${fs.length ? `<div class="fot">${fs.map((u) => `<img src="${e(u)}">`).join("")}</div>` : ""}</td>
+      <td class="op">${x.montado_at ? `✓ Reparado (${e((x.mecanicos || []).join(", "))} ${e(fFecha(String(x.montado_at).slice(0, 10)))})` : x.decision === "tal_cual" ? "Se vende así" : `${box(false)} Reparado &nbsp; ${box(false)} Ya no está &nbsp; ${box(false)} Se vende así`}</td></tr>`; };
     const zonas = Object.entries(CHECK_VO).map(([z, items]) => `<h2>${e(z)}</h2><table><thead><tr><th>Elemento</th><th class="c">OK</th><th class="c">Daño</th><th class="c">N/A</th><th>Qué le pasa / observaciones</th></tr></thead><tbody>${items.map(([c, n]) => { const f = de(c), ds = porCod[c] || [];
       const r = f ? f.resultado : ds.length ? "dano" : null;
-      return `<tr><td>${e(n)}</td><td class="c">${box(r === "ok")}</td><td class="c">${box(r === "dano")}</td><td class="c">${box(r === "na")}</td><td class="obs">${f && f.nota && r === "dano" ? e(f.nota) : ""}</td></tr>${ds.map(dano).join("")}`; }).join("")}</tbody></table>`).join("");
+      return `<tr><td>${e(n)}</td><td class="c">${box(r === "ok")}</td><td class="c">${box(r === "dano")}</td><td class="c">${box(r === "na")}</td><td class="obs">${ds.length ? `<b>Ahora tiene:</b> ${e(ds.map((x) => tipoDano(x) + (x.gravedad ? " (" + String(x.gravedad).toLowerCase() + ")" : "")).join(" + "))}` : f && f.nota && r === "dano" ? e(f.nota) : ""}</td></tr>${ds.map(dano).join("")}`; }).join("")}</tbody></table>`).join("");
     const otrosH = `<h2>Otros daños y reparaciones</h2><table><tbody>${otros.map(dano).join("")}${[1, 2, 3, 4].map(() => `<tr><td colspan="5" class="obs" style="height:22px"></td></tr>`).join("")}</tbody></table>`;
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Revisión ${e(m.numero)}</title><style>
       @page { size: A4; margin: 12mm 10mm; } * { box-sizing: border-box; } body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
@@ -464,25 +472,37 @@
       .fir span { flex: 1; border-bottom: 1px solid #555; padding-bottom: 12px; } h2 { font-size: 12px; margin: 10px 0 3px; text-transform: uppercase; letter-spacing: .04em; break-after: avoid; }
       table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 3px 5px; vertical-align: middle; } th { background: #eee; font-size: 9.5px; text-align: left; }
       tr { break-inside: avoid; } .c { width: 34px; text-align: center; } .obs { width: 42%; } .b { display: inline-block; width: 12px; height: 12px; border: 1.3px solid #111; text-align: center; line-height: 11px; font-weight: 700; }
-      tr.d td { background: #f6f6f6; font-size: 10px; } tr.d td.op { white-space: nowrap; } .pie { margin-top: 10px; font-size: 9.5px; color: #555; }
+      tr.d td { background: #f6f6f6; font-size: 10px; } tr.d td.op { white-space: nowrap; } .det { font-size: 9.5px; color: #333; margin-top: 1px; } .fot img { height: 62px; margin: 3px 4px 0 0; border: 1px solid #bbb; border-radius: 2px; }
+      @media screen { body { padding: 12mm 10mm; } } .pie { margin-top: 10px; font-size: 9.5px; color: #555; }
     </style></head><body>
       <div class="cab"><div><h1>Hoja de revisión · vehículo de ocasión ${e(m.numero)}</h1><div class="dat">${e(v.modelo || "")} · Matrícula <b>${e(v.matricula || "—")}</b> · ${e(v.flota || "")}${m.km ? " · " + Number(m.km).toLocaleString("es-ES") + " km" : ""}<br>Bastidor ${e(v.bastidor || "—")}</div></div>
         <div class="dat" style="text-align:right">Impreso el ${e(fFecha(hoyISO()))}<br>Revisados ${revisadosVO(filas, xs)} de ${CHECK_VO_N}</div></div>
       <div class="fir"><span>Mecánico:</span><span>Fecha:</span><span>Firma:</span></div>
       <div style="font-size:10px;margin-bottom:4px">Marca OK, Daño o N/A en cada elemento. En los daños ya registrados (fondo gris), marca si está reparado, si ya no está o si se vende así. Lo que encuentres de más, escríbelo en «Qué le pasa» o en «Otros».</div>
       ${zonas}${otrosH}<div class="pie">AC·LLAR · ${e(m.numero)} · lo marcado con ✕ o ✓ ya está apuntado en el cockpit.</div></body></html>`;
-    const fr = document.createElement("iframe"); fr.setAttribute("aria-hidden", "true"); fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-    document.body.appendChild(fr); const d = fr.contentWindow.document; d.open(); d.write(html); d.close();
     window.__acllarUltimaHoja = html;
-    setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (x) {} setTimeout(() => fr.remove(), 60000); }, 300);
+    return html;
+  }
+  // Vista previa antes de imprimir: la hoja tal cual saldrá, con «Imprimir» y «Cerrar»
+  function VistaPreviaHoja({ T, html, titulo, onClose }) {
+    const ref = useRef(null);
+    useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+    const imprimir = () => { const w = ref.current && ref.current.contentWindow; if (w) { w.focus(); w.print(); } };
+    return h("div", { role: "dialog", "aria-label": "Vista previa de impresión", "data-vo-previa": "1", style: { position: "fixed", inset: 0, zIndex: 1400, background: "#525659", display: "flex", flexDirection: "column", alignItems: "center" } },
+      h("div", { style: { width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", padding: "10px 18px", background: T.surface, borderBottom: `1px solid ${T.border}` } },
+        h("b", { style: { fontSize: "15px" } }, "Vista previa · " + titulo),
+        h("div", { style: { display: "flex", gap: "8px" } }, h("button", { "data-vo-previa-imprimir": "1", onClick: imprimir, style: btn(T, "p") }, "🖨 Imprimir"), h("button", { "data-vo-previa-cerrar": "1", onClick: onClose, style: btn(T) }, "Cerrar"))),
+      h("div", { style: { flex: 1, width: "100%", overflow: "auto", display: "flex", justifyContent: "center", padding: "18px 0" } },
+        h("iframe", { ref, title: "Hoja de revisión", srcDoc: html, style: { width: "210mm", minHeight: "100%", height: "calc(100vh - 100px)", border: "none", background: "#fff", boxShadow: "0 4px 24px rgba(0,0,0,.35)" } })));
   }
 
   function RevisionVO({ T, m, xs, editable, puede, fin, onChanged, volverSiHaceFalta }) {
     const I = inp(T);
     const [filas, setFilas] = useState(null); const [abiertas, setAbiertas] = useState({}); const [dano, setDano] = useState(null); const [txt, setTxt] = useState("");
     const [reparando, setReparando] = useState(null); const [nx, setNx] = useState(""); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
+    const [fotos, setFotos] = useState({}); const [ver, setVer] = useState(null); const [previa, setPrevia] = useState(null);
     const cargar = async () => { const { data } = await sb().from("vo_checklist").select("*").eq("montaje_id", m.id); setFilas(data || []); };
-    useEffect(() => { cargar(); }, [m.id]);
+    useEffect(() => { cargar(); (async () => { try { const { data } = await sb().rpc("vo_fotos", { p_montaje: m.id }); const o = {}; (data || []).forEach((r) => { o[r.foto_key] = Array.isArray(r.fotos) ? r.fotos : []; }); setFotos(o); } catch (e) {} })(); }, [m.id]);
     if (!filas) return h(Box, { T }, h(Lbl, { T }, "Revisión y reparaciones"), h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Cargando…"));
     const listo = async () => { await cargar(); onChanged && onChanged(); };
     const de = (c) => filas.find((f) => f.codigo === c);
@@ -514,8 +534,11 @@
     // Un daño, con su decisión, su pieza y «reparado»
     const filaDano = (x) => h("div", { key: x.id, "data-vo-trabajo": x.descripcion, style: { margin: "2px 0 6px 18px", padding: "6px 8px", borderLeft: `3px solid ${x.montado_at ? CH.verde.bd : x.decision === "tal_cual" ? T.border : CH.rojo.bd}`, background: T.bg, borderRadius: "0 8px 8px 0", opacity: x.decision === "tal_cual" ? 0.6 : 1 } },
       h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
-        h("span", { style: { flex: "1 1 220px", fontSize: "13px" } }, h("b", null, x.descripcion), " ", origen(x), x.gravedad ? h("span", { style: { fontSize: "11.5px", color: T.inkSoft } }, " · " + x.gravedad.toLowerCase()) : null,
-          x.montado_at ? h("span", { style: { fontSize: "11.5px", color: T.inkSoft } }, ` · reparado por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
+        h("span", { style: { flex: "1 1 220px", fontSize: "13px" } }, h("b", null, codTrabajo(x) ? tipoDano(x) : x.descripcion), " ", origen(x),
+          detalleDano(x) ? h("div", { "data-vo-detalle": "1", style: { fontSize: "11.5px", color: T.inkSoft } }, detalleDano(x)) : null,
+          piezasDano(x) ? h("div", { style: { fontSize: "11.5px", color: T.inkSoft } }, "Pieza: " + piezasDano(x)) : null,
+          x.montado_at ? h("div", { style: { fontSize: "11.5px", color: CH.verde.fg } }, `Reparado por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null,
+          fotosDano(x, fotos).length ? h("div", { style: { display: "flex", gap: "4px", marginTop: "4px" } }, fotosDano(x, fotos).slice(0, 4).map((u, i) => h("img", { key: i, src: u, "data-vo-foto": "1", alt: "Foto del daño", onClick: () => setVer(u), style: { height: "54px", borderRadius: "6px", border: `1px solid ${T.border}`, cursor: "zoom-in" } }))) : null),
         x.montado_at || fin ? null : h("select", { "aria-label": `Decisión: ${x.descripcion}`, "data-vo-decision": x.descripcion, value: x.decision, onChange: async (e) => { await up(x, { decision: e.target.value }); await listo(); }, style: { ...I, width: "130px", padding: "3px 6px", fontSize: "12px" } },
           h("option", { value: "reparar" }, "Reparar"), h("option", { value: "tal_cual" }, "Se vende así")),
         x.montado_at || fin || x.decision === "tal_cual" ? null : h("select", { "aria-label": `Pieza: ${x.descripcion}`, value: x.pieza, onChange: async (e) => { await up(x, { pieza: e.target.value }); await listo(); }, style: { ...I, width: "125px", padding: "3px 6px", fontSize: "12px", borderColor: x.pieza === "por_pedir" ? CH.ambar.bd : x.pieza === "pedida" ? CH.azul.bd : x.pieza === "recibida" ? CH.verde.bd : T.borderHi } },
@@ -554,7 +577,10 @@
         h("div", { style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" } },
           h("span", { style: { fontSize: "13px", fontWeight: 800, color: nRev >= CHECK_VO_N ? CH.verde.fg : T.warn } }, `${nRev} de ${CHECK_VO_N} revisados`),
           h("span", { style: { fontSize: "13px", fontWeight: 800, color: !p.pendientes ? CH.verde.fg : T.danger } }, `${p.montados} de ${p.total} reparaciones hechas`),
-          h("button", { "data-vo-imprimir": "1", onClick: () => imprimirRevisionVO(m, filas, xs), style: { ...btn(T, "s"), padding: "5px 12px" } }, "🖨 IMPRIMIR hoja de revisión"))),
+          h("button", { "data-vo-imprimir": "1", onClick: () => setPrevia(hojaRevisionVO(m, filas, xs, fotos)), style: { ...btn(T, "s"), padding: "5px 12px" } }, "🖨 IMPRIMIR hoja de revisión"))),
+      previa ? h(VistaPreviaHoja, { T, html: previa, titulo: `Hoja de revisión ${m.numero}`, onClose: () => setPrevia(null) }) : null,
+      ver ? h("div", { onClick: () => setVer(null), "data-vo-foto-grande": "1", style: { position: "fixed", inset: 0, zIndex: 1400, background: "rgba(0,0,0,.82)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "zoom-out" } },
+        h("img", { src: ver, alt: "Foto del daño", style: { maxWidth: "92vw", maxHeight: "92vh", borderRadius: "8px" } })) : null,
       h("div", { style: { fontSize: "12.5px", color: T.inkSoft, margin: "2px 0 6px" } }, "Formulario de revisión de alquiler por zonas. Debajo de cada elemento, sus daños: los que trajo de alquiler (también los asumidos, se reparan antes de vender) y los que se encuentren. Un elemento con daño registrado ya cuenta como revisado."),
       Object.entries(CHECK_VO).map(([z, items]) => zonaH(z, items)),
       h("div", { "data-vo-zona": "Otros", style: { borderTop: `1px solid ${T.border}`, paddingTop: "8px" } },
