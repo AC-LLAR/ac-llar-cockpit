@@ -666,7 +666,7 @@
       setF({ fecha: C.keyD(d), mecanico: mec, desde: hhmm(b[0]), hasta: hhmm(b[1]), horas: "" }); setAviso(null); setMotivo(""); setMsg(""); };
     const fijar = (patch) => { setAviso(null); setF((x) => ({ ...x, ...patch })); };
     const hTrab = f ? C.minTrabajo(f.mecanico, aMin(f.desde), aMin(f.hasta)) / 60 : 0;
-    const horasF = f ? (f.horas === "" ? hTrab : num(f.horas)) : 0;
+    const horasF = f ? Math.round(hTrab * 100) / 100 : 0; // las horas del bloque son siempre su duración de trabajo
     const reservar = async (forzado) => {
       setMsg(""); const a = C.conMin(C.deKey(f.fecha), aMin(f.desde)), b = C.conMin(C.deKey(f.fecha), aMin(f.hasta));
       if (!(b > a)) { setAviso({ txt: "La hora de fin tiene que ser posterior a la de inicio." }); return; }
@@ -731,7 +731,8 @@
           h(Field, { T, label: "Mecánico" }, h("select", { "aria-label": "Mecánico del bloque", value: f.mecanico, onChange: (e) => { const mec = e.target.value; const b = C.bloquesDe(mec)[0]; fijar({ mecanico: mec, desde: hhmm(b[0]), hasta: hhmm(b[1]), horas: "" }); }, style: { ...I, width: "auto" } }, C.MEC_CUPO.map((x) => h("option", { key: x, value: x }, x)))),
           h(Field, { T, label: "Desde" }, h("input", { type: "time", step: 900, "aria-label": "Desde", value: f.desde, onChange: (e) => fijar({ desde: e.target.value, horas: "" }), style: { ...I, width: "auto" } })),
           h(Field, { T, label: "Hasta" }, h("input", { type: "time", step: 900, "aria-label": "Hasta", value: f.hasta, onChange: (e) => fijar({ hasta: e.target.value, horas: "" }), style: { ...I, width: "auto" } })),
-          h(Field, { T, label: "Horas de trabajo" }, h("input", { type: "number", min: 0, step: 0.5, "aria-label": "Horas de trabajo del bloque", value: f.horas === "" ? String(Math.round(hTrab * 100) / 100) : f.horas, onChange: (e) => fijar({ horas: e.target.value }), style: { ...I, width: "80px" } }))),
+          h(Field, { T, label: "Horas de trabajo" }, h("input", { type: "number", min: 0, step: 0.25, "aria-label": "Horas de trabajo del bloque", value: f.horas !== "" ? f.horas : String(Math.round(hTrab * 100) / 100),
+            onChange: (e) => { const v = e.target.value, x = num(v); fijar(x > 0 && C.finParaHoras ? { horas: v, hasta: hhmm(C.finParaHoras(f.mecanico, aMin(f.desde), x)) } : { horas: v }); }, onBlur: () => fijar({ horas: "" }), style: { ...I, width: "80px" } }))),
         h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
           [["1", "Hueco 1", bq[0]], ["2", "Hueco 2", bq[1]], ["dia", "Día entero", [bq[0][0], bq[1][1]]]].map(([k, l, [a, b]]) =>
             h("button", { key: k, type: "button", "data-vn-hueco": k, onClick: () => fijar({ desde: hhmm(a), hasta: hhmm(b), horas: "" }), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, `${l} · ${C.txtTurnos([[a, b]])}`)),

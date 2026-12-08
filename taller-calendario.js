@@ -85,6 +85,14 @@
   const turnosDe = (m) => (m ? HORARIOS[m] || TURNOS : TURNOS_TODOS);
   // Minutos de trabajo del mecánico entre a y b (minutos del día), descontando la parada de mediodía
   const minTrabajo = (m, a, b) => turnosDe(m).reduce((t, [x, y]) => t + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
+  // Horas de trabajo de una cita = su duración dentro del horario del mecánico (sin la parada de mediodía).
+  // Todo el día = la jornada entera. Si no cae nada dentro del horario, la duración tal cual. (Igual que cita_horas_trabajo en la base de datos.)
+  const horasCita = (m, ini, fin, todo) => { if (todo) return minTrabajo(m, 0, 24 * 60) / 60; const a = ini.getHours() * 60 + ini.getMinutes();
+    const b = fin.toDateString() !== ini.toDateString() ? 24 * 60 : fin.getHours() * 60 + fin.getMinutes(); const w = minTrabajo(m, a, b);
+    return Math.round((w > 0 ? w : Math.max(0, (fin - ini) / 60000)) / 60 * 100) / 100; };
+  // Minuto de fin para que una cita que empieza en a (minutos del día) tenga h horas de trabajo (salta la parada; tope: fin de la jornada)
+  const finParaHoras = (m, a, h) => { const t = turnosDe(m), tope = t[t.length - 1][1]; if (!(h > 0)) return a + 120; if (a >= tope) return Math.min(24 * 60 - 15, a + Math.round(h * 60));
+    let e = a; while (e < tope && minTrabajo(m, a, e) < h * 60) e += SNAP; return e; };
   // Los dos huecos del día de un mecánico: la jornada partida por la mitad de las horas de trabajo (Carlos 6–10 y 10–14; Ali y Hugo 8–12 y 12–17)
   const bloquesDe = (m) => { const t = turnosDe(m || "Ali"), ini = t[0][0], fin = t[t.length - 1][1], mitad = minTrabajo(m || "Ali", ini, fin) / 2;
     let corte = ini; while (corte < fin && minTrabajo(m || "Ali", ini, corte) < mitad) corte += SNAP; return [[ini, corte], [corte, fin]]; };
@@ -330,7 +338,9 @@
     const I = inp(T);
     const ini = new Date(inicial.inicio), fin = new Date(inicial.fin);
     const [d, setD] = useState({ tipo: inicial.tipo || "taller", fecha: keyD(ini), desde: `${pad(ini.getHours())}:${pad(ini.getMinutes())}`, hasta: `${pad(fin.getHours())}:${pad(fin.getMinutes())}`,
-      todo_dia: !!inicial.todo_dia, mecanico: inicial.mecanico || "", titulo: inicial.titulo || "", notas: inicial.notas || "", horas: inicial.horas_estimadas != null ? String(inicial.horas_estimadas) : "" });
+      todo_dia: !!inicial.todo_dia, mecanico: inicial.mecanico || "", titulo: inicial.titulo || "", notas: inicial.notas || "" });
+    const [horasTxt, setHorasTxt] = useState(null); // lo que se está escribiendo en «Horas de trabajo»; null = mostrar las de la duración
+    const tocado = useRef(false); // el usuario ya eligió horario: no se cambia solo con las horas del caso o de la garantía
     const [cupo, setCupo] = useState(null); const [sugDias, setSugDias] = useState([]); const [forzar, setForzar] = useState(null); // forzar = { motivo }
     const [cli, setCli] = useState(inicial.cliente || null);           // cliente del CRM
     const [selBC, setSelBC] = useState(null);                           // cliente elegido de BC (se crea en el CRM al guardar)
@@ -371,23 +381,28 @@
       return () => { vivo = false; }; }, [d.mecanico, d.fecha, d.desde, d.hasta, d.todo_dia]);
     // Cupos del día elegido
     const cuenta = ["taller", "garantia"].includes(d.tipo);
-    const citaPrueba = { tipo: d.tipo, mecanico: d.mecanico || null, estado: "programada", horas_estimadas: d.horas === "" ? null : Number(String(d.horas).replace(",", ".")) };
+    const horasD = (() => { const [a, b] = rango(); return b > a ? horasCita(d.mecanico || null, a, b, d.todo_dia) : 0; })();
+    const citaPrueba = { tipo: d.tipo, mecanico: d.mecanico || null, estado: "programada", horas_estimadas: horasD };
+    const aHM = (t) => `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
+    // Escribir horas mueve la hora de fin (desde + horas de trabajo, saltando la parada de mediodía)
+    const fijarHoras = (txt, auto) => { if (!auto) { tocado.current = true; setHorasTxt(txt); } const h0 = Number(String(txt).replace(",", ".")); if (!(h0 > 0)) return;
+      setD((x) => { const [h1, m1] = x.desde.split(":").map(Number); return { ...x, todo_dia: false, hasta: aHM(finParaHoras(x.mecanico || null, h1 * 60 + m1, h0)) }; }); };
     useEffect(() => { let vivo = true; if (!cuenta || !d.fecha) { setCupo(null); setSugDias([]); return; }
       const hasta = keyD(addD(deKey(d.fecha), 28));
       cupoRango(d.fecha, hasta).then((R) => { if (!vivo) return; const info = R.de(d.fecha, inicial.id); setCupo(info);
         const res = comprobarCupo(info, citaPrueba); const xs = [];
         if (!res.ok) for (let i = 1; i <= 28 && xs.length < 5; i++) { const dd = addD(deKey(d.fecha), i); if (dd.getDay() === 0 || dd.getDay() === 6) continue; const k = keyD(dd); const r2 = comprobarCupo(R.de(k, inicial.id), citaPrueba); if (r2.ok || (r2.mecLibres || []).length) xs.push([k, R.de(k, inicial.id)]); }
         setSugDias(xs); });
-      return () => { vivo = false; }; }, [d.fecha, d.mecanico, d.tipo, d.horas, cuenta]);
+      return () => { vivo = false; }; }, [d.fecha, d.mecanico, d.tipo, horasD, cuenta]);
     const chequeo = cuenta && cupo ? comprobarCupo(cupo, citaPrueba) : { ok: true };
     // Horas del caso vinculado (si la cita aún no tiene)
-    useEffect(() => { if (casoSel && casoSel.horas_estimadas != null) setD((x) => (x.horas === "" ? { ...x, horas: String(casoSel.horas_estimadas) } : x)); }, [casoSel && casoSel.id]);
+    useEffect(() => { if (!inicial.id && !tocado.current && casoSel && Number(casoSel.horas_estimadas) > 0) fijarHoras(casoSel.horas_estimadas, true); }, [casoSel && casoSel.id]);
     // Horas de una garantía: suma de las horas de sus problemas
-    useEffect(() => { let vivo = true; if (!garSel || d.horas !== "") return;
-      sb().from("garantia_lineas").select("horas,anulada,tipo").eq("garantia_id", garSel.id).then(({ data }) => { if (!vivo) return; const t = (data || []).filter((x) => !x.anulada && x.horas != null).reduce((s2, x) => s2 + Number(x.horas || 0), 0); if (t > 0) setD((x) => (x.horas === "" ? { ...x, horas: String(Math.round(t * 100) / 100) } : x)); });
+    useEffect(() => { let vivo = true; if (!garSel || inicial.id || tocado.current) return;
+      sb().from("garantia_lineas").select("horas,anulada,tipo").eq("garantia_id", garSel.id).then(({ data }) => { if (!vivo) return; const t = (data || []).filter((x) => !x.anulada && x.horas != null).reduce((s2, x) => s2 + Number(x.horas || 0), 0); if (t > 0 && !tocado.current) fijarHoras(Math.round(t * 100) / 100, true); });
       return () => { vivo = false; }; }, [garSel && garSel.id]);
-    const durar = (min) => { const [h1, m1] = d.desde.split(":").map(Number); const t2 = Math.min(23 * 60 + 45, h1 * 60 + m1 + min); setD((x) => ({ ...x, todo_dia: false, hasta: `${pad(Math.floor(t2 / 60))}:${pad(t2 % 60)}` })); };
-    const franja = (a, b) => setD((x) => ({ ...x, todo_dia: false, desde: `${pad(Math.floor(a / 60))}:${pad(a % 60)}`, hasta: `${pad(Math.floor(b / 60))}:${pad(b % 60)}` }));
+    const durar = (min) => { tocado.current = true; setHorasTxt(null); const [h1, m1] = d.desde.split(":").map(Number); const t2 = Math.min(23 * 60 + 45, h1 * 60 + m1 + min); setD((x) => ({ ...x, todo_dia: false, hasta: `${pad(Math.floor(t2 / 60))}:${pad(t2 % 60)}` })); };
+    const franja = (a, b) => { tocado.current = true; setHorasTxt(null); setD((x) => ({ ...x, todo_dia: false, desde: `${pad(Math.floor(a / 60))}:${pad(a % 60)}`, hasta: `${pad(Math.floor(b / 60))}:${pad(b % 60)}` })); };
     const guardar = async () => {
       setErr(""); const [a, b] = rango();
       if (!(b > a)) { setErr("La hora de fin tiene que ser posterior a la de inicio."); return; }
@@ -428,8 +443,8 @@
         // cuándo
         h("div", { style: { display: "grid", gridTemplateColumns: "1.3fr 1fr 1fr auto", gap: "8px", alignItems: "end" } },
           h(Field, { T, label: "Día" }, h("input", { type: "date", "aria-label": "Día", value: d.fecha, onChange: setK("fecha"), style: I })),
-          h(Field, { T, label: "Desde" }, h("input", { type: "time", step: 900, "aria-label": "Desde", value: d.desde, disabled: d.todo_dia, onChange: (e) => { const v = e.target.value; setD((x) => { const [h1, m1] = x.desde.split(":").map(Number), [h2, m2] = x.hasta.split(":").map(Number), [h3, m3] = v.split(":").map(Number); const dur = Math.max(SNAP, h2 * 60 + m2 - h1 * 60 - m1); const t2 = Math.min(23 * 60 + 45, h3 * 60 + m3 + dur); return { ...x, desde: v, hasta: `${pad(Math.floor(t2 / 60))}:${pad(t2 % 60)}` }; }); }, style: I })),
-          h(Field, { T, label: "Hasta" }, h("input", { type: "time", step: 900, "aria-label": "Hasta", value: d.hasta, disabled: d.todo_dia, onChange: setK("hasta"), style: I })),
+          h(Field, { T, label: "Desde" }, h("input", { type: "time", step: 900, "aria-label": "Desde", value: d.desde, disabled: d.todo_dia, onChange: (e) => { tocado.current = true; setHorasTxt(null); const v = e.target.value; setD((x) => { const [h1, m1] = x.desde.split(":").map(Number), [h2, m2] = x.hasta.split(":").map(Number), [h3, m3] = v.split(":").map(Number); const dur = Math.max(SNAP, h2 * 60 + m2 - h1 * 60 - m1); const t2 = Math.min(23 * 60 + 45, h3 * 60 + m3 + dur); return { ...x, desde: v, hasta: `${pad(Math.floor(t2 / 60))}:${pad(t2 % 60)}` }; }); }, style: I })),
+          h(Field, { T, label: "Hasta" }, h("input", { type: "time", step: 900, "aria-label": "Hasta", value: d.hasta, disabled: d.todo_dia, onChange: (e) => { tocado.current = true; setHorasTxt(null); setK("hasta")(e); }, style: I })),
           h("label", { style: { display: "flex", gap: "6px", alignItems: "center", fontSize: "13px", paddingBottom: "10px", whiteSpace: "nowrap" } }, h("input", { type: "checkbox", "aria-label": "Todo el día", checked: d.todo_dia, onChange: setK("todo_dia") }), "Todo el día")),
         d.todo_dia ? null : h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
           [[30, "30 min"], [60, "1 h"], [120, "2 h"], [180, "3 h"], [240, "4 h"]].map(([m, l]) => h("button", { key: m, type: "button", onClick: () => durar(m), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, l)),
@@ -447,8 +462,12 @@
         cuenta ? h("div", { "data-cal-cupo": cupo ? String(cupo.libres) : "", style: { display: "flex", flexDirection: "column", gap: "8px", background: T.bg, borderRadius: "12px", padding: "10px 12px" } },
           h("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
             h("label", { style: { fontSize: "13px", fontWeight: 700 } }, "Horas de trabajo estimadas"),
-            h("input", { type: "number", min: 0, step: 0.5, "aria-label": "Horas de trabajo estimadas", value: d.horas, onChange: setK("horas"), placeholder: "p. ej. 3", style: { ...I, width: "90px" } }),
+            h("input", { type: "number", min: 0, step: 0.25, "aria-label": "Horas de trabajo estimadas", "data-cal-horas": String(horasD), value: horasTxt != null ? horasTxt : String(horasD), disabled: d.todo_dia,
+              onChange: (e) => fijarHoras(e.target.value), onBlur: () => setHorasTxt(null), style: { ...I, width: "90px" } }),
             h("span", { style: { fontSize: "12px", color: T.inkSoft } }, citaPrueba.horas_estimadas > HORAS_CORTA ? "Más de 4 h: el mecánico ese día solo hace esta cita." : "Hasta 4 h: el mecánico puede hacer otra ese día.")),
+          h("div", { "data-cal-horas-nota": "1", style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px" } }, (() => { const [a, b] = rango(); const am = minDe(a), bm = d.todo_dia ? 24 * 60 : minDe(b) || 24 * 60, t = turnosDe(d.mecanico || null);
+            const pausa = !d.todo_dia && t.length > 1 && t.slice(1).some(([x]) => am < x && bm > x);
+            return d.todo_dia ? `Todo el día = la jornada de ${d.mecanico || "taller"} (${txtTurnos(t)}).` : `Van juntas con el horario: cambiar las horas mueve la hora de fin y al revés${pausa ? " · no cuenta la parada de mediodía" : ""}.`; })()),
           cupo ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, h("b", { style: { color: cupo.libres > 0 ? T.ok : T.danger } }, `${DIAS_C[deKey(d.fecha).getDay()]} ${deKey(d.fecha).getDate()}/${deKey(d.fecha).getMonth() + 1}: `), resumenCupo(cupo),
             " · ", MEC_CUPO.map((m) => { const pm = cupo.porMec[m]; return `${m} ${pm.disponible ? `${Math.max(0, HUECOS_MEC - pm.usado)}/${HUECOS_MEC}` : "✕"}`; }).join(" · ")) : null,
           !chequeo.ok ? h("div", { "data-cal-cupo-aviso": chequeo.dia ? "dia" : "mec", style: { border: `1px solid ${T.danger}`, background: "#FEF2F2", color: "#991B1B", borderRadius: "10px", padding: "8px 10px", fontSize: "13px", display: "flex", flexDirection: "column", gap: "6px" } },
@@ -760,13 +779,14 @@
     };
     // Antes de mover a otro día o mecánico: ¿cabe? (el administrador puede forzar con motivo)
     const cabe = async (c, patch) => { const n = { ...c, ...patch }; const k = keyD(new Date(n.inicio));
-      if (!cuentaCupo(n) || (k === keyD(new Date(c.inicio)) && (n.mecanico || null) === (c.mecanico || null))) return true;
+      n.horas_estimadas = horasCita(n.mecanico || null, new Date(n.inicio), new Date(n.fin), !!n.todo_dia); // las horas siguen al horario
+      if (!cuentaCupo(n) || (k === keyD(new Date(c.inicio)) && (n.mecanico || null) === (c.mecanico || null) && huecosDe(n) <= huecosDe(c))) return true;
       const r = comprobarCupo((await cupoRango(k, k)).de(k, c.id), n); if (r.ok) return true;
       if (!admin) { window.alert(r.txt + (r.mecLibres && r.mecLibres.length ? ` Con hueco: ${r.mecLibres.join(", ")}.` : "") + " No se ha movido."); return false; }
       const mot = window.prompt(r.txt + "\n\nPara moverla igualmente, escribe el motivo (queda anotado en la cita):", ""); if (!mot || !mot.trim()) return false; patch.forzada_motivo = mot.trim(); return true; };
     const onMover = async (c, col, m) => { const dur = new Date(c.fin) - new Date(c.inicio); const ini = conMin(col.dia, Math.max(0, m)); const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() };
       if (col.mec !== undefined) patch.mecanico = col.mec; if (!(await cabe(c, patch))) { cargar(); return; } guardarRapido(c, patch, `Cita movida a ${fCorta(ini)} ${hm(ini)}${col.mec !== undefined ? " · " + (col.mec || "sin mecánico") : ""}.`); };
-    const onEstirar = (c, m1) => { const ini = new Date(c.inicio); const fin = conMin(ini, m1); guardarRapido(c, { fin: fin.toISOString() }, `Cita hasta las ${hm(fin)}.`); };
+    const onEstirar = async (c, m1) => { const ini = new Date(c.inicio); const fin = conMin(ini, m1); const patch = { fin: fin.toISOString() }; if (!(await cabe(c, patch))) { cargar(); return; } guardarRapido(c, patch, `Cita hasta las ${hm(fin)}.`); };
     const onMoverDia = async (id, dia) => { const c = citas.find((x) => x.id === id); if (!c) return; const i = new Date(c.inicio); if (mismo(i, dia)) return; const dur = new Date(c.fin) - i; const ini = conMin(dia, minDe(i));
       const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() }; if (!(await cabe(c, patch))) return; guardarRapido(c, patch, `Cita movida al ${fCorta(ini)}.`); };
     const abrirEntrega = (m) => irA(/^VO-/.test(String(m.numero || "")) ? "ocasion" : "montajes", { acllar_montaje_abrir: m.id });
@@ -851,6 +871,6 @@
   }
 
   window.AcllarCalendario = Calendario;
-  window.AcllarCalendario.cupo = { cupoRango, comprobarCupo, resumenCupo, keyD, deKey, huecosDe, MEC_CUPO, HUECOS_MEC, HORAS_CORTA, turnosDe, bloquesDe, minTrabajo, txtTurnos, enHorario, conMin, laborable, esAdmin: esAdminCal };
-  window.AcllarCalendario._test = { aItems, carriles, enHorario, msgRecordatorio, MECANICOS, colorMec, bloquesDe, minTrabajo, turnosDe };
+  window.AcllarCalendario.cupo = { horasCita, finParaHoras, cupoRango, comprobarCupo, resumenCupo, keyD, deKey, huecosDe, MEC_CUPO, HUECOS_MEC, HORAS_CORTA, turnosDe, bloquesDe, minTrabajo, txtTurnos, enHorario, conMin, laborable, esAdmin: esAdminCal };
+  window.AcllarCalendario._test = { aItems, carriles, enHorario, msgRecordatorio, MECANICOS, colorMec, bloquesDe, minTrabajo, turnosDe, horasCita, finParaHoras };
 })();
