@@ -229,7 +229,7 @@
         sb().from("montajes").select("*, cliente:crm_clientes(id,nombre,apellidos,telefono,movil,tipo_cliente,bc_no)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
         sb().from("montaje_extras").select("id,montaje_id,estado,montado_at,pieza,created_at,bc_linea").limit(20000),
         sb().from("citas").select("id,montaje_id,tipo,estado,inicio,horas_estimadas").not("montaje_id", "is", null).eq("tipo", "taller").limit(5000),
-        vo ? sb().from("vo_checklist").select("montaje_id,resultado").limit(20000) : Promise.resolve({ data: [] }),
+        vo ? sb().from("vo_checklist").select("montaje_id,codigo,resultado").limit(20000) : Promise.resolve({ data: [] }),
       ]);
       if (a.error) setError("No se pudieron cargar los expedientes: " + a.error.message); else { setLista(a.data || []); setExtras(b.data || []); setBloques((c && c.data) || []); setChecks((k && k.data) || []); setError(""); }
       setCargando(false);
@@ -243,7 +243,7 @@
     const col = (k) => enCurso.filter((m) => (k === "comp" ? m.estado.startsWith("comp_") : k === "vendido" ? ["senado", "pagado", "en_montaje"].includes(m.estado) : m.estado === k)).sort((a, b) => String(a.fecha_entrega || "9999").localeCompare(String(b.fecha_entrega || "9999")));
     const Tarjeta = (m) => { const xs = ex(m), av = avisos(m, xs, bloques), pl = planInfo(m, bloques);
       const p = esVO(m) && ["preparacion", "listo_venta"].includes(m.estado) ? progreso(xs.filter((x) => x.clase !== "extra")) : progreso(xs);
-      const nChk = esVO(m) ? checks.filter((c) => c.montaje_id === m.id).length : 0;
+      const nChk = esVO(m) ? revisadosVO(checks.filter((c) => c.montaje_id === m.id), xs) : 0;
       return h("div", { key: m.id, "data-vn-card": m.numero, role: "button", tabIndex: 0, className: "acl-tarjeta" + (esNueva(m) ? " acl-es-nueva" : ""), onClick: () => setAbierto(m.id), onKeyDown: (e) => { if (e.key === "Enter") setAbierto(m.id); }, style: { textAlign: "left", cursor: "pointer", background: T.surface, border: `1px solid ${av.some((a) => a.c === "rojo") ? CH.rojo.bd : T.border}`, borderRadius: "12px", padding: "10px 12px", display: "flex", flexDirection: "column", gap: "6px", fontFamily: "inherit", color: T.ink } },
         esNueva(m) ? h("div", null, h(ChipNueva, { x: m, borde: 12 })) : null,
         h("div", { style: { display: "flex", justifyContent: "space-between", gap: "6px" } }, h("b", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, m.numero, esVO(m) && (m.vehiculo || {}).flota ? " · " + m.vehiculo.flota : ""), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, m.comercial || "")),
@@ -434,100 +434,138 @@
       h("div", { style: { display: "flex", gap: "8px" } }, h("button", { "data-vo-vendido-ok": "1", disabled: trab, onClick: guardar, style: btn(T, "p") }, trab ? "Guardando…" : "Marcar como vendido"), h("button", { onClick: onCancel, style: btn(T) }, "Cancelar")));
   }
 
-  // Checklist de control de usados (formulario de revisión de alquiler): OK / Daño / No aplica por elemento.
-  // «Daño» crea un trabajo en «Daños y reparaciones». Los daños de alquiler del mismo elemento se ven al lado.
-  function ChecklistVO({ T, m, xs, editable, onChanged }) {
-    const I = inp(T);
-    const [filas, setFilas] = useState(null); const [abierta, setAbierta] = useState(null); const [dano, setDano] = useState(null); const [txt, setTxt] = useState(""); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
-    const cargar = async () => { const { data } = await sb().from("vo_checklist").select("*").eq("montaje_id", m.id); setFilas(data || []); };
-    useEffect(() => { cargar(); }, [m.id]);
-    if (!filas) return h(Box, { T }, h(Lbl, { T }, "Checklist de control"), h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Cargando…"));
-    const de = (cod) => filas.find((f) => f.codigo === cod);
-    const danosAlq = (cod) => xs.filter((x) => x.clase === "dano" && x.codigo === cod && x.estado === "activo");
-    const guardar = async (zona, [cod, nom], resultado, extra_id, nota) => {
-      const ya = de(cod); const row = { montaje_id: m.id, codigo: cod, nombre: nom, zona, resultado, extra_id: extra_id || null, nota: nota || null };
-      const r = ya ? await sb().from("vo_checklist").update(row).eq("id", ya.id) : await sb().from("vo_checklist").insert(row);
-      if (r.error) { setMsg("No se pudo guardar: " + r.error.message); return false; }
-      // Si deja de ser daño, el trabajo que creó el checklist (sin hacer) se quita de la lista
-      if (ya && ya.resultado === "dano" && resultado !== "dano" && ya.extra_id) { const x = xs.find((y) => y.id === ya.extra_id && y.clase === "checklist"); if (x && !x.montado_at && x.estado === "activo") await sb().from("montaje_extras").update({ estado: "quitado" }).eq("id", x.id); }
-      return true;
-    };
-    const marcar = async (zona, it, resultado) => { setMsg(""); if (resultado === "dano") { setDano({ zona, it }); setTxt(""); return; } setTrab(true); await guardar(zona, it, resultado); setTrab(false); await cargar(); onChanged && onChanged(); };
-    const todoOk = async (zona) => { setTrab(true); for (const it of CHECK_VO[zona]) if (!de(it[0])) await guardar(zona, it, "ok"); setTrab(false); await cargar(); onChanged && onChanged(); };
-    const confirmarDano = async (mismo) => {
-      const { zona, it } = dano; setTrab(true); let exId = null;
-      if (mismo) exId = mismo.id;
-      else { if (!txt.trim()) { setTrab(false); return; }
-        const ins = await sb().from("montaje_extras").insert({ montaje_id: m.id, clase: "checklist", descripcion: `${it[1]}: ${txt.trim()}`, codigo: it[0], zona, pieza: "no_necesita", orden: 500 + xs.length }).select("id").single();
-        if (ins.error) { setMsg("No se pudo añadir: " + ins.error.message); setTrab(false); return; } exId = ins.data.id; }
-      await guardar(zona, it, "dano", exId, mismo ? "Daño de alquiler" : txt.trim()); setDano(null); setTrab(false); await cargar(); onChanged && onChanged();
-    };
-    const n = filas.length, nDano = filas.filter((f) => f.resultado === "dano").length;
-    const bOpt = (on, c) => ({ ...btn(T, "s"), padding: "2px 9px", fontSize: "11.5px", ...(on ? { background: c.bg, borderColor: c.bd, color: c.fg, fontWeight: 800 } : {}) });
-    return h(Box, { T }, h("div", { "data-vo-checklist": `${n}/${CHECK_VO_N}` },
-      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h(Lbl, { T }, "Checklist de control · vehículo usado"),
-        h("span", { style: { fontSize: "13px", fontWeight: 800, color: n >= CHECK_VO_N ? CH.verde.fg : T.warn } }, `${n} de ${CHECK_VO_N} revisados${nDano ? ` · ${nDano} con daño` : ""}`)),
-      h("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginBottom: "6px" } }, "Los elementos del formulario de revisión de alquiler. «Daño» lo añade a «Daños y reparaciones»."),
-      Object.entries(CHECK_VO).map(([zona, items]) => { const hechos = items.filter((it) => de(it[0])).length; const ab = abierta === zona;
-        return h("div", { key: zona, "data-vo-zona": zona, style: { borderTop: `1px solid ${T.border}` } },
-          h("button", { onClick: () => setAbierta(ab ? null : zona), style: { width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", border: "none", background: "transparent", cursor: "pointer", padding: "8px 2px", fontFamily: "inherit", color: T.ink, fontSize: "13.5px" } },
-            h("b", null, (ab ? "▾ " : "▸ ") + zona), h("span", { style: { fontSize: "12.5px", fontWeight: 700, color: hechos === items.length ? CH.verde.fg : T.inkSoft } }, `${hechos}/${items.length}`)),
-          ab ? h("div", { style: { paddingBottom: "8px" } },
-            editable && hechos < items.length ? h("button", { "data-vo-zona-ok": zona, disabled: trab, onClick: () => todoOk(zona), style: { ...btn(T, "s"), fontSize: "12px", marginBottom: "6px" } }, "✓ Lo que falta, todo OK") : null,
-            items.map((it) => { const f = de(it[0]), r = f && f.resultado, alq = danosAlq(it[0]);
-              return h("div", { key: it[0], "data-vo-item": it[0], style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", padding: "4px 0", fontSize: "13px" } },
-                h("span", { style: { flex: "1 1 220px" } }, it[1], alq.length ? h("span", { style: { fontSize: "11.5px", color: CH.ambar.fg, marginLeft: "6px" } }, `⚠ ${alq.length} daño${alq.length > 1 ? "s" : ""} de alquiler`) : null,
-                  r === "dano" && f.nota ? h("span", { style: { fontSize: "11.5px", color: T.inkSoft, marginLeft: "6px" } }, "· " + f.nota) : null),
-                editable ? h(React.Fragment, null,
-                  h("button", { "data-vo-ok": it[0], disabled: trab, onClick: () => marcar(zona, it, "ok"), style: bOpt(r === "ok", CH.verde) }, "OK"),
-                  h("button", { "data-vo-dano": it[0], disabled: trab, onClick: () => marcar(zona, it, "dano"), style: bOpt(r === "dano", CH.rojo) }, "Daño"),
-                  h("button", { "data-vo-na": it[0], disabled: trab, onClick: () => marcar(zona, it, "na"), style: bOpt(r === "na", CH.gris || CH.azul) }, "No aplica"))
-                  : h(Chip, { c: r === "ok" ? "verde" : r === "dano" ? "rojo" : "gris" }, r === "ok" ? "OK" : r === "dano" ? "Daño" : r === "na" ? "No aplica" : "—"),
-                dano && dano.it[0] === it[0] ? h("div", { style: { flexBasis: "100%", display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", background: T.bg, borderRadius: "8px", padding: "6px 8px" } },
-                  h("input", { "data-vo-dano-txt": it[0], autoFocus: true, value: txt, onChange: (e) => setTxt(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") confirmarDano(null); }, placeholder: "Qué le pasa (p. ej. rayada, no cierra)", style: { ...I, flex: "1 1 240px", padding: "5px 8px" } }),
-                  h("button", { "data-vo-dano-ok": it[0], disabled: trab || !txt.trim(), onClick: () => confirmarDano(null), style: btn(T, "p") }, "Añadir a reparaciones"),
-                  alq.length ? h("button", { "data-vo-dano-mismo": it[0], disabled: trab, onClick: () => confirmarDano(alq[0]), style: btn(T, "s") }, "Es el de alquiler (ya está)") : null,
-                  h("button", { onClick: () => setDano(null), style: btn(T, "s") }, "×")) : null); })) : null); }),
-      msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: T.danger } }, msg) : null));
+  // ---- VO · una sola sección «Revisión y reparaciones»: el formulario de revisión por zonas, y debajo de cada
+  // elemento los daños que tiene (los de alquiler y los que se encuentren). Lo que no es de ningún elemento va a «Otros».
+  const CODIGOS_VO = {}; Object.entries(CHECK_VO).forEach(([z, l]) => l.forEach(([c, n]) => { CODIGOS_VO[c] = { zona: z, nombre: n }; }));
+  const normTxt = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+  const NOMBRE_A_COD = {}; Object.entries(CODIGOS_VO).forEach(([c, v]) => { const k = normTxt(v.nombre); if (!NOMBRE_A_COD[k]) NOMBRE_A_COD[k] = c; });
+  const codTrabajo = (x) => (x.codigo && CODIGOS_VO[x.codigo] ? x.codigo : NOMBRE_A_COD[normTxt(x.zona)] || null);
+  const vivoT = (x) => x.clase !== "extra" && (x.estado === "activo" || x.estado === "desmontar");
+  // Elementos revisados: con resultado apuntado, o con un daño registrado (ya se sabe cómo está)
+  function revisadosVO(filas, xs) { const s = new Set((filas || []).map((f) => f.codigo)); (xs || []).forEach((x) => { if (vivoT(x)) { const c = codTrabajo(x); if (c) s.add(c); } }); return [...s].filter((c) => CODIGOS_VO[c]).length; }
+
+  // Hoja imprimible para el mecánico: mismo listado, con casillas, los daños conocidos y lo ya hecho
+  function imprimirRevisionVO(m, filas, xs) {
+    const e = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const v = m.vehiculo || {}, de = (c) => (filas || []).find((f) => f.codigo === c);
+    const vivos = (xs || []).filter(vivoT), porCod = {}; const otros = [];
+    vivos.forEach((x) => { const c = codTrabajo(x); if (c) (porCod[c] = porCod[c] || []).push(x); else otros.push(x); });
+    const box = (on) => `<span class="b">${on ? "✕" : ""}</span>`;
+    const dano = (x) => `<tr class="d"><td colspan="4">↳ ${x.dano_ref ? "Daño de alquiler" : "Daño"}: <b>${e(x.descripcion)}</b>${x.gravedad ? " · " + e(String(x.gravedad).toLowerCase()) : ""}${x.pieza === "por_pedir" ? " · pieza SIN STOCK" : x.pieza === "pedida" ? " · pieza YA PEDIDA" : x.pieza === "recibida" ? " · pieza EN STOCK" : ""}</td>
+      <td class="op">${x.montado_at ? `✓ Reparado (${e((x.mecanicos || []).join(", "))} ${e(fFecha(String(x.montado_at).slice(0, 10)))})` : x.decision === "tal_cual" ? "Se vende así" : `${box(false)} Reparado &nbsp; ${box(false)} Ya no está &nbsp; ${box(false)} Se vende así`}</td></tr>`;
+    const zonas = Object.entries(CHECK_VO).map(([z, items]) => `<h2>${e(z)}</h2><table><thead><tr><th>Elemento</th><th class="c">OK</th><th class="c">Daño</th><th class="c">N/A</th><th>Qué le pasa / observaciones</th></tr></thead><tbody>${items.map(([c, n]) => { const f = de(c), ds = porCod[c] || [];
+      const r = f ? f.resultado : ds.length ? "dano" : null;
+      return `<tr><td>${e(n)}</td><td class="c">${box(r === "ok")}</td><td class="c">${box(r === "dano")}</td><td class="c">${box(r === "na")}</td><td class="obs">${f && f.nota && r === "dano" ? e(f.nota) : ""}</td></tr>${ds.map(dano).join("")}`; }).join("")}</tbody></table>`).join("");
+    const otrosH = `<h2>Otros daños y reparaciones</h2><table><tbody>${otros.map(dano).join("")}${[1, 2, 3, 4].map(() => `<tr><td colspan="5" class="obs" style="height:22px"></td></tr>`).join("")}</tbody></table>`;
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Revisión ${e(m.numero)}</title><style>
+      @page { size: A4; margin: 12mm 10mm; } * { box-sizing: border-box; } body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
+      .cab { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 6px; margin-bottom: 6px; }
+      .cab h1 { font-size: 17px; margin: 0; } .cab .dat { font-size: 11px; line-height: 1.5; } .fir { display: flex; gap: 24px; margin: 4px 0 8px; font-size: 11px; }
+      .fir span { flex: 1; border-bottom: 1px solid #555; padding-bottom: 12px; } h2 { font-size: 12px; margin: 10px 0 3px; text-transform: uppercase; letter-spacing: .04em; break-after: avoid; }
+      table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 3px 5px; vertical-align: middle; } th { background: #eee; font-size: 9.5px; text-align: left; }
+      tr { break-inside: avoid; } .c { width: 34px; text-align: center; } .obs { width: 42%; } .b { display: inline-block; width: 12px; height: 12px; border: 1.3px solid #111; text-align: center; line-height: 11px; font-weight: 700; }
+      tr.d td { background: #f6f6f6; font-size: 10px; } tr.d td.op { white-space: nowrap; } .pie { margin-top: 10px; font-size: 9.5px; color: #555; }
+    </style></head><body>
+      <div class="cab"><div><h1>Hoja de revisión · vehículo de ocasión ${e(m.numero)}</h1><div class="dat">${e(v.modelo || "")} · Matrícula <b>${e(v.matricula || "—")}</b> · ${e(v.flota || "")}${m.km ? " · " + Number(m.km).toLocaleString("es-ES") + " km" : ""}<br>Bastidor ${e(v.bastidor || "—")}</div></div>
+        <div class="dat" style="text-align:right">Impreso el ${e(fFecha(hoyISO()))}<br>Revisados ${revisadosVO(filas, xs)} de ${CHECK_VO_N}</div></div>
+      <div class="fir"><span>Mecánico:</span><span>Fecha:</span><span>Firma:</span></div>
+      <div style="font-size:10px;margin-bottom:4px">Marca OK, Daño o N/A en cada elemento. En los daños ya registrados (fondo gris), marca si está reparado, si ya no está o si se vende así. Lo que encuentres de más, escríbelo en «Qué le pasa» o en «Otros».</div>
+      ${zonas}${otrosH}<div class="pie">AC·LLAR · ${e(m.numero)} · lo marcado con ✕ o ✓ ya está apuntado en el cockpit.</div></body></html>`;
+    const fr = document.createElement("iframe"); fr.setAttribute("aria-hidden", "true"); fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+    document.body.appendChild(fr); const d = fr.contentWindow.document; d.open(); d.write(html); d.close();
+    window.__acllarUltimaHoja = html;
+    setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (x) {} setTimeout(() => fr.remove(), 60000); }, 300);
   }
 
-  // Daños y reparaciones: los de alquiler sin reparar, los del checklist y los que se añadan.
-  function TrabajosVO({ T, m, xs, puede, fin, onChanged, volverSiHaceFalta }) {
+  function RevisionVO({ T, m, xs, editable, puede, fin, onChanged, volverSiHaceFalta }) {
     const I = inp(T);
-    const [reparando, setReparando] = useState(null); const [nx, setNx] = useState({ descripcion: "", pieza: "no_necesita" }); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
-    const lista = xs.filter((x) => x.clase !== "extra" && (x.estado === "activo" || x.estado === "desmontar"));
+    const [filas, setFilas] = useState(null); const [abiertas, setAbiertas] = useState({}); const [dano, setDano] = useState(null); const [txt, setTxt] = useState("");
+    const [reparando, setReparando] = useState(null); const [nx, setNx] = useState(""); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
+    const cargar = async () => { const { data } = await sb().from("vo_checklist").select("*").eq("montaje_id", m.id); setFilas(data || []); };
+    useEffect(() => { cargar(); }, [m.id]);
+    if (!filas) return h(Box, { T }, h(Lbl, { T }, "Revisión y reparaciones"), h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Cargando…"));
+    const listo = async () => { await cargar(); onChanged && onChanged(); };
+    const de = (c) => filas.find((f) => f.codigo === c);
+    const vivos = xs.filter(vivoT), porCod = {}, otros = [];
+    vivos.forEach((x) => { const c = codTrabajo(x); if (c) (porCod[c] = porCod[c] || []).push(x); else otros.push(x); });
     const quitados = xs.filter((x) => x.clase !== "extra" && x.estado === "quitado");
-    const p = progreso(lista);
-    const up = async (x, patch) => { const { error } = await sb().from("montaje_extras").update(patch).eq("id", x.id); if (error) setMsg("No se pudo guardar: " + error.message); onChanged && onChanged(); };
-    const add = async () => { if (!nx.descripcion.trim()) return; setTrab(true);
-      const { error } = await sb().from("montaje_extras").insert({ montaje_id: m.id, clase: "dano", descripcion: nx.descripcion.trim(), pieza: nx.pieza, orden: 800 + xs.length });
-      setTrab(false); if (error) { setMsg("No se pudo añadir: " + error.message); return; } await volverSiHaceFalta(`se añadió la reparación “${nx.descripcion.trim()}”`); setNx({ descripcion: "", pieza: "no_necesita" }); onChanged && onChanged(); };
-    const td = { padding: "7px 6px", borderBottom: `1px solid ${T.border}`, fontSize: "13.5px", verticalAlign: "middle" };
-    const origen = (x) => x.clase === "checklist" ? h(Chip, { c: "violeta" }, "Checklist") : x.dano_ref ? h(Chip, { c: x.estado_alquiler === "ASUMIDO" ? "ambar" : "azul" }, `Alquiler · ${String(x.estado_alquiler || "").toLowerCase()}`) : h(Chip, { c: "gris" }, "Añadido");
-    return h(Box, { T }, h("div", { "data-vo-trabajos": `${p.montados}/${p.total}` },
-      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" } }, h(Lbl, { T }, `Daños y reparaciones (${p.total})`), h("div", { style: { width: "220px" } }, h(Barra, { T, p, que: "reparaciones hechas" }))),
-      h("div", { style: { fontSize: "12px", color: T.inkSoft, marginBottom: "6px" } }, "Los daños que trajo de alquiler sin reparar (también los asumidos) se reparan antes de vender. «Se vende así» lo deja fuera."),
-      lista.length ? h("table", { style: { width: "100%", borderCollapse: "collapse" } }, h("tbody", null, lista.map((x) => h(React.Fragment, { key: x.id },
-        h("tr", { "data-vo-trabajo": x.descripcion, style: { opacity: x.decision === "tal_cual" ? 0.55 : 1 } },
-          h("td", { style: td }, h("span", { style: { fontWeight: 700 } }, x.descripcion), " ", origen(x),
-            x.zona || x.gravedad ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, [x.zona, x.gravedad ? x.gravedad.toLowerCase() : null].filter(Boolean).join(" · ")) : null,
-            x.montado_at ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, `Reparado por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
-          h("td", { style: { ...td, width: "130px" } }, x.montado_at || fin ? null : h("select", { "aria-label": `Decisión: ${x.descripcion}`, "data-vo-decision": x.descripcion, value: x.decision, onChange: (e) => up(x, { decision: e.target.value }), style: { ...I, padding: "4px 6px", fontSize: "12.5px" } },
-            h("option", { value: "reparar" }, "Reparar"), h("option", { value: "tal_cual" }, "Se vende así"))),
-          h("td", { style: { ...td, width: "130px" } }, x.montado_at || fin || x.decision === "tal_cual" ? null : h("select", { "aria-label": `Pieza: ${x.descripcion}`, value: x.pieza, onChange: (e) => up(x, { pieza: e.target.value }), style: { ...I, padding: "4px 6px", fontSize: "12.5px", borderColor: x.pieza === "por_pedir" ? CH.ambar.bd : x.pieza === "pedida" ? CH.azul.bd : x.pieza === "recibida" ? CH.verde.bd : T.borderHi } },
-            h("option", { value: "no_necesita" }, "Sin pieza"), PIEZA_SEL.map(([k, l]) => h("option", { key: k, value: k }, l)))),
-          h("td", { style: { ...td, width: "210px", textAlign: "right", whiteSpace: "nowrap" } }, fin ? (x.montado_at ? h(Chip, { c: "verde" }, "✓ REPARADO") : null)
-            : x.montado_at ? h("span", { "data-vo-reparado-ok": x.descripcion, title: "Pulsa para desmarcar", onClick: () => { if (window.confirm(`¿Desmarcar “${x.descripcion}” como reparado?`)) up(x, { montado_at: null, mecanicos: null }); }, style: { cursor: "pointer", marginRight: "8px" } }, h(Chip, { c: "verde" }, "✓ REPARADO"))
-            : x.decision === "tal_cual" ? null
-            : h("button", { "data-vo-reparado": x.descripcion, disabled: !puede, title: puede ? "Marcar como reparado (eliges quién)" : "Ahora no se puede marcar", onClick: () => setReparando(reparando === x.id ? null : x.id), style: { ...btn(T, "p"), fontSize: "11.5px", marginRight: "8px", ...(puede ? { background: CH.verde.fg, borderColor: CH.verde.fg } : { opacity: 0.45 }) } }, "✓ REPARADO"),
-            !fin && !x.montado_at ? h("button", { "data-vo-quitar": x.descripcion, onClick: () => { if (window.confirm(`¿Quitar “${x.descripcion}” de la lista? Queda en el historial.`)) up(x, { estado: "quitado" }); }, style: { ...btn(T, "s"), fontSize: "11.5px", color: T.inkSoft } }, "Quitar") : null)),
-        reparando === x.id ? h("tr", null, h("td", { colSpan: 4 }, h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], ok: "Marcar reparado", onOk: async (mecs) => { setReparando(null); await up(x, { montado_at: new Date().toISOString(), mecanicos: mecs }); }, onCancel: () => setReparando(null) }))) : null)))) : h("div", { style: { fontSize: "13px", color: T.inkFaint } }, "Sin daños ni reparaciones."),
-      !fin ? h("div", { style: { display: "grid", gridTemplateColumns: "1fr 150px auto", gap: "6px", marginTop: "10px" } },
-        h("input", { value: nx.descripcion, onChange: (e) => setNx((o) => ({ ...o, descripcion: e.target.value })), onKeyDown: (e) => { if (e.key === "Enter") add(); }, placeholder: "Otra reparación o revisión (p. ej. Cambiar neumáticos delanteros)", "aria-label": "Nueva reparación", style: I }),
-        h("select", { value: nx.pieza, onChange: (e) => setNx((o) => ({ ...o, pieza: e.target.value })), "aria-label": "Pieza de la reparación", style: I }, h("option", { value: "no_necesita" }, "Sin pieza"), PIEZA_SEL.map(([k, l]) => h("option", { key: k, value: k }, l))),
-        h("button", { "data-vo-add": "1", disabled: trab || !nx.descripcion.trim(), onClick: add, style: btn(T, "p") }, "Añadir")) : null,
+    const p = progreso(vivos), nRev = revisadosVO(filas, xs);
+    const guardarFila = async (c, resultado, nota) => { const ya = de(c), info = CODIGOS_VO[c];
+      const row = { montaje_id: m.id, codigo: c, nombre: info.nombre, zona: info.zona, resultado, nota: nota || null };
+      const r = ya ? await sb().from("vo_checklist").update(row).eq("id", ya.id) : await sb().from("vo_checklist").insert(row);
+      if (r.error) { setMsg("No se pudo guardar: " + r.error.message); return false; } return true; };
+    const up = async (x, patch) => { const { error } = await sb().from("montaje_extras").update(patch).eq("id", x.id); if (error) setMsg("No se pudo guardar: " + error.message); };
+    // OK o N/A en un elemento con daños sin reparar: esos daños ya no están (se quitan de la lista; quedan en el historial)
+    const marcar = async (c, resultado) => { setMsg("");
+      if (resultado === "dano") { setDano(c); setTxt(""); return; }
+      const pend = (porCod[c] || []).filter((x) => !x.montado_at);
+      if (pend.length && !window.confirm(`${CODIGOS_VO[c].nombre} tiene ${pend.length} daño${pend.length > 1 ? "s" : ""} sin reparar. ¿Marcarlo ${resultado === "ok" ? "OK" : "No aplica"} y quitar ${pend.length > 1 ? "esos daños" : "ese daño"} de la lista?`)) return;
+      setTrab(true); for (const x of pend) await up(x, { estado: "quitado" }); await guardarFila(c, resultado); setTrab(false); await listo(); };
+    const confirmarDano = async () => { const c = dano; if (!txt.trim()) return; setTrab(true); const info = CODIGOS_VO[c];
+      const ins = await sb().from("montaje_extras").insert({ montaje_id: m.id, clase: "checklist", descripcion: `${info.nombre}: ${txt.trim()}`, codigo: c, zona: info.nombre, pieza: "no_necesita", orden: 500 + xs.length });
+      if (ins.error) { setMsg("No se pudo añadir: " + ins.error.message); setTrab(false); return; }
+      await guardarFila(c, "dano", txt.trim()); await volverSiHaceFalta(`se añadió la reparación “${info.nombre}: ${txt.trim()}”`); setDano(null); setTrab(false); await listo(); };
+    const todoOk = async (z) => { setTrab(true); for (const [c] of CHECK_VO[z]) if (!de(c) && !(porCod[c] || []).length) await guardarFila(c, "ok"); setTrab(false); await listo(); };
+    const addOtro = async () => { if (!nx.trim()) return; setTrab(true);
+      const { error } = await sb().from("montaje_extras").insert({ montaje_id: m.id, clase: "dano", descripcion: nx.trim(), pieza: "no_necesita", orden: 800 + xs.length });
+      setTrab(false); if (error) { setMsg("No se pudo añadir: " + error.message); return; } await volverSiHaceFalta(`se añadió la reparación “${nx.trim()}”`); setNx(""); await listo(); };
+    const bOpt = (on, c) => ({ ...btn(T, "s"), padding: "2px 9px", fontSize: "11.5px", ...(on ? { background: c.bg, borderColor: c.bd, color: c.fg, fontWeight: 800 } : {}) });
+    const origen = (x) => x.clase === "checklist" ? h(Chip, { c: "violeta" }, "Revisión") : x.dano_ref ? h(Chip, { c: x.estado_alquiler === "ASUMIDO" ? "ambar" : "azul" }, `Alquiler · ${String(x.estado_alquiler || "").toLowerCase()}`) : h(Chip, { c: "gris" }, "Añadido");
+    // Un daño, con su decisión, su pieza y «reparado»
+    const filaDano = (x) => h("div", { key: x.id, "data-vo-trabajo": x.descripcion, style: { margin: "2px 0 6px 18px", padding: "6px 8px", borderLeft: `3px solid ${x.montado_at ? CH.verde.bd : x.decision === "tal_cual" ? T.border : CH.rojo.bd}`, background: T.bg, borderRadius: "0 8px 8px 0", opacity: x.decision === "tal_cual" ? 0.6 : 1 } },
+      h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+        h("span", { style: { flex: "1 1 220px", fontSize: "13px" } }, h("b", null, x.descripcion), " ", origen(x), x.gravedad ? h("span", { style: { fontSize: "11.5px", color: T.inkSoft } }, " · " + x.gravedad.toLowerCase()) : null,
+          x.montado_at ? h("span", { style: { fontSize: "11.5px", color: T.inkSoft } }, ` · reparado por ${(x.mecanicos || []).join(", ") || "—"} · ${fLarga(x.montado_at)}`) : null),
+        x.montado_at || fin ? null : h("select", { "aria-label": `Decisión: ${x.descripcion}`, "data-vo-decision": x.descripcion, value: x.decision, onChange: async (e) => { await up(x, { decision: e.target.value }); await listo(); }, style: { ...I, width: "130px", padding: "3px 6px", fontSize: "12px" } },
+          h("option", { value: "reparar" }, "Reparar"), h("option", { value: "tal_cual" }, "Se vende así")),
+        x.montado_at || fin || x.decision === "tal_cual" ? null : h("select", { "aria-label": `Pieza: ${x.descripcion}`, value: x.pieza, onChange: async (e) => { await up(x, { pieza: e.target.value }); await listo(); }, style: { ...I, width: "125px", padding: "3px 6px", fontSize: "12px", borderColor: x.pieza === "por_pedir" ? CH.ambar.bd : x.pieza === "pedida" ? CH.azul.bd : x.pieza === "recibida" ? CH.verde.bd : T.borderHi } },
+          h("option", { value: "no_necesita" }, "Sin pieza"), PIEZA_SEL.map(([k, l]) => h("option", { key: k, value: k }, l))),
+        fin ? (x.montado_at ? h(Chip, { c: "verde" }, "✓ REPARADO") : null)
+          : x.montado_at ? h("span", { "data-vo-reparado-ok": x.descripcion, title: "Pulsa para desmarcar", onClick: async () => { if (window.confirm(`¿Desmarcar “${x.descripcion}” como reparado?`)) { await up(x, { montado_at: null, mecanicos: null }); await listo(); } }, style: { cursor: "pointer" } }, h(Chip, { c: "verde" }, "✓ REPARADO"))
+          : x.decision === "tal_cual" ? null
+          : h("button", { "data-vo-reparado": x.descripcion, disabled: !puede, title: puede ? "Marcar como reparado (eliges quién)" : "Ahora no se puede marcar", onClick: () => setReparando(reparando === x.id ? null : x.id), style: { ...btn(T, "p"), fontSize: "11.5px", padding: "4px 10px", ...(puede ? { background: CH.verde.fg, borderColor: CH.verde.fg } : { opacity: 0.45 }) } }, "✓ REPARADO"),
+        !fin && !x.montado_at ? h("button", { "data-vo-quitar": x.descripcion, title: "Ya no está o se cargó por error (queda en el historial)", onClick: async () => { if (window.confirm(`¿Quitar “${x.descripcion}” de la lista? Queda en el historial.`)) { await up(x, { estado: "quitado" }); await listo(); } }, style: { ...btn(T, "s"), fontSize: "11.5px", padding: "3px 8px", color: T.inkSoft } }, "Quitar") : null),
+      reparando === x.id ? h(ElegirMecanicos, { T, inicial: m.mecanico ? [m.mecanico] : [], ok: "Marcar reparado", onOk: async (mecs) => { setReparando(null); await up(x, { montado_at: new Date().toISOString(), mecanicos: mecs }); await listo(); }, onCancel: () => setReparando(null) }) : null);
+    const zonaH = (z, items) => { const hechos = items.filter(([c]) => de(c) || (porCod[c] || []).length).length; const ab = !!abiertas[z];
+      const ds = items.reduce((t, [c]) => t.concat(porCod[c] || []), []), dPend = ds.filter((x) => !x.montado_at && x.decision !== "tal_cual").length;
+      return h("div", { key: z, "data-vo-zona": z, style: { borderTop: `1px solid ${T.border}` } },
+        h("button", { onClick: () => setAbiertas((a) => ({ ...a, [z]: !ab })), style: { width: "100%", display: "flex", gap: "10px", alignItems: "center", border: "none", background: "transparent", cursor: "pointer", padding: "9px 2px", fontFamily: "inherit", color: T.ink, fontSize: "13.5px", textAlign: "left" } },
+          h("b", { style: { flex: 1 } }, (ab ? "▾ " : "▸ ") + z),
+          ds.length ? h("span", { "data-vo-zona-danos": String(dPend), style: { fontSize: "12px", fontWeight: 700, color: dPend ? CH.rojo.fg : CH.verde.fg } }, dPend ? `${dPend} daño${dPend > 1 ? "s" : ""} por reparar` : "daños resueltos") : null,
+          h("span", { style: { fontSize: "12.5px", fontWeight: 700, minWidth: "52px", textAlign: "right", color: hechos === items.length ? CH.verde.fg : T.inkSoft } }, `${hechos}/${items.length}`)),
+        ab ? h("div", { style: { paddingBottom: "8px" } },
+          editable && hechos < items.length ? h("button", { "data-vo-zona-ok": z, disabled: trab, onClick: () => todoOk(z), style: { ...btn(T, "s"), fontSize: "12px", marginBottom: "6px" } }, "✓ Lo que falta, todo OK") : null,
+          items.map(([c, n]) => { const f = de(c), dsE = porCod[c] || [], r = f ? f.resultado : dsE.length ? "dano" : null;
+            return h("div", { key: c, "data-vo-item": c },
+              h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", padding: "4px 0", fontSize: "13px" } },
+                h("span", { style: { flex: "1 1 220px", fontWeight: dsE.length ? 700 : 400 } }, n),
+                editable ? h(React.Fragment, null,
+                  h("button", { "data-vo-ok": c, disabled: trab, onClick: () => marcar(c, "ok"), style: bOpt(r === "ok", CH.verde) }, "OK"),
+                  h("button", { "data-vo-dano": c, disabled: trab, title: dsE.length ? "Añadir otro daño en este elemento" : "Tiene un daño", onClick: () => marcar(c, "dano"), style: bOpt(r === "dano", CH.rojo) }, dsE.length ? "+ Daño" : "Daño"),
+                  h("button", { "data-vo-na": c, disabled: trab, onClick: () => marcar(c, "na"), style: bOpt(r === "na", CH.gris || CH.azul) }, "No aplica"))
+                  : h(Chip, { c: r === "ok" ? "verde" : r === "dano" ? "rojo" : "gris" }, r === "ok" ? "OK" : r === "dano" ? "Daño" : r === "na" ? "No aplica" : "—")),
+              dano === c ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", margin: "0 0 6px 18px" } },
+                h("input", { "data-vo-dano-txt": c, autoFocus: true, value: txt, onChange: (e) => setTxt(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") confirmarDano(); }, placeholder: "Qué le pasa (p. ej. rayada, no cierra)", style: { ...I, flex: "1 1 240px", padding: "5px 8px" } }),
+                h("button", { "data-vo-dano-ok": c, disabled: trab || !txt.trim(), onClick: confirmarDano, style: btn(T, "p") }, "Añadir"), h("button", { onClick: () => setDano(null), style: btn(T, "s") }, "×")) : null,
+              dsE.map(filaDano)); })) : null); };
+    return h(Box, { T }, h("div", { "data-vo-revision": `${nRev}/${CHECK_VO_N}`, "data-vo-trabajos": `${p.montados}/${p.total}` },
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+        h(Lbl, { T }, "Revisión y reparaciones"),
+        h("div", { style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" } },
+          h("span", { style: { fontSize: "13px", fontWeight: 800, color: nRev >= CHECK_VO_N ? CH.verde.fg : T.warn } }, `${nRev} de ${CHECK_VO_N} revisados`),
+          h("span", { style: { fontSize: "13px", fontWeight: 800, color: !p.pendientes ? CH.verde.fg : T.danger } }, `${p.montados} de ${p.total} reparaciones hechas`),
+          h("button", { "data-vo-imprimir": "1", onClick: () => imprimirRevisionVO(m, filas, xs), style: { ...btn(T, "s"), padding: "5px 12px" } }, "🖨 IMPRIMIR hoja de revisión"))),
+      h("div", { style: { fontSize: "12.5px", color: T.inkSoft, margin: "2px 0 6px" } }, "Formulario de revisión de alquiler por zonas. Debajo de cada elemento, sus daños: los que trajo de alquiler (también los asumidos, se reparan antes de vender) y los que se encuentren. Un elemento con daño registrado ya cuenta como revisado."),
+      Object.entries(CHECK_VO).map(([z, items]) => zonaH(z, items)),
+      h("div", { "data-vo-zona": "Otros", style: { borderTop: `1px solid ${T.border}`, paddingTop: "8px" } },
+        h("b", { style: { fontSize: "13.5px" } }, `Otros daños y reparaciones${otros.length ? ` (${otros.length})` : ""}`),
+        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Lo que no es de ningún elemento del formulario (p. ej. cambiar neumáticos, revisión de gas, ITV)."),
+        otros.map(filaDano),
+        !fin ? h("div", { style: { display: "flex", gap: "6px", marginTop: "6px" } },
+          h("input", { value: nx, onChange: (e) => setNx(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") addOtro(); }, placeholder: "Otra reparación o revisión", "aria-label": "Nueva reparación", style: { ...I, flex: 1 } }),
+          h("button", { "data-vo-add": "1", disabled: trab || !nx.trim(), onClick: addOtro, style: btn(T, "p") }, "Añadir")) : null),
       quitados.length ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: T.inkSoft } }, h("b", null, "Quitados: "), quitados.map((x) => h("span", { key: x.id, style: { marginRight: "10px" } }, h("span", { style: { textDecoration: "line-through" } }, x.descripcion),
-        !fin ? h("button", { onClick: () => up(x, { estado: "activo" }), style: { border: "none", background: "transparent", color: T.rust, cursor: "pointer", fontSize: "12px", fontWeight: 700 } }, "volver a poner") : null))) : null,
+        !fin ? h("button", { onClick: async () => { await up(x, { estado: "activo" }); await listo(); }, style: { border: "none", background: "transparent", color: T.rust, cursor: "pointer", fontSize: "12px", fontWeight: 700 } }, "volver a poner") : null))) : null,
       msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: T.danger } }, msg) : null));
   }
 
@@ -782,7 +820,7 @@
         sb().from("montaje_comprobaciones").select("*").eq("montaje_id", id).order("at", { ascending: false }),
         sb().from("crm_eventos").select("*").eq("montaje_id", id).order("at", { ascending: false }).limit(400),
       ]);
-      if (a.data && a.data.tipo === "ocasion") { const k = await sb().from("vo_checklist").select("id").eq("montaje_id", id); setNChk((k.data || []).length); }
+      if (a.data && a.data.tipo === "ocasion") { const k = await sb().from("vo_checklist").select("codigo").eq("montaje_id", id); setNChk(revisadosVO(k.data || [], b.data || [])); }
       setM(a.data); setXs(b.data || []); setComps(c.data || []); setEv((e.data || []).filter((x) => x.tipo !== "bitacora" && x.tipo !== "nota")); setBitKey((k) => k + 1);
       if (a.data) { const v = a.data.vehiculo || {}; setD({ modelo: v.modelo || "", bastidor: v.bastidor || "", matricula: v.matricula || "", comercial: a.data.comercial || "", mecanico: a.data.mecanico || "", fecha_entrega: a.data.fecha_entrega || "", notas: a.data.notas || "" }); }
     };
@@ -941,8 +979,7 @@
 
         m.estado !== "cancelado" ? h(PlanMontaje, { T, m, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
 
-        vo ? h(ChecklistVO, { T, m, xs, editable: !s.fin, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
-        vo ? h(TrabajosVO, { T, m, xs, puede: puedeReparar, fin: s.fin, volverSiHaceFalta, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
+        vo ? h(RevisionVO, { T, m, xs, editable: !s.fin, puede: puedeReparar, fin: s.fin, volverSiHaceFalta, onChanged: async () => { await cargar(); onChanged && onChanged(); } }) : null,
         vo ? null : h(ErroresFabrica, { T, m, upd, trab }),
 
         // ---- extras
