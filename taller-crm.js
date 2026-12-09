@@ -1445,7 +1445,11 @@
       fac ? h(React.Fragment, null,
           h(Row, { T, k: "Fecha" }, fFecha(fac.fecha)),
           h(Row, { T, k: "Importe" }, h("b", null, `${eur(fac.importe_iva)} IVA incl.`)),
-          h(Row, { T, k: "Cobro en BC" }, fac.cobrada ? h(Chip, { c: "verde" }, "✓ Cobrada") : h(Chip, { c: "ambar" }, `Pendiente de cobro ${eur(fac.pendiente)}`)))
+          h(Row, { T, k: "Cobro en BC" }, fac.cobrada ? h(Chip, { c: "verde" }, "✓ Cobrada")
+            : caso.pagado_at ? h("span", { "data-crm-cobro-bc": "falta", style: { display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: "3px" } },
+                h(Chip, { c: "verde" }, "✓ Pagado por el cliente"),
+                h("span", { style: { fontSize: "11.5px", fontWeight: 600, color: CH.ambar.fg, textAlign: "right" } }, `En BC falta registrar el cobro (${eur(fac.pendiente)})`))
+            : h(Chip, { c: "ambar" }, `Pendiente de cobro ${eur(fac.pendiente)}`)))
         : caso.factura_bc ? h("div", { style: { fontSize: "12px", color: T.warn, textAlign: "right" } }, fac === false ? "No encontrada en BC (se sincroniza cada 10 min)" : "Buscando…")
         : pedido && pedido.activo === false ? h("div", { style: { fontSize: "12px", color: T.inkSoft, textAlign: "right" } }, "El pedido ya no está abierto en BC: la factura se vinculará sola en cuanto aparezca.")
         : h("div", { style: { fontSize: "12px", color: T.inkSoft, textAlign: "right" } }, "Se vinculará sola cuando el pedido se registre en BC.")) : null;
