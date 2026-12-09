@@ -45,7 +45,7 @@
   }
   function quitarCola(s) { // «ARQUE GARCIA 125.0» → «ARQUE GARCIA»: corta en el primer dato que no es un nombre
     let p = soloNombre(String(s).split(/\s(?=[\d(]|[A-Z]\.\d|P\.\d|S\.\d)/)[0]);
-    const ws = p.split(" "); while (ws.length > 1 && (ws[ws.length - 1].length <= 2 || /[a-zß-ÿ]/.test(ws[ws.length - 1]))) ws.pop(); // restos sueltos al final («… QS», «… gee»): en el permiso todo va en mayúsculas
+    const ws = p.split(" "); while (ws.length > 1 && !/^(SL|SA|SLU|SC|CB|SLL)$/.test(ws[ws.length - 1]) && (ws[ws.length - 1].length <= 2 || /[a-zß-ÿ]/.test(ws[ws.length - 1]))) ws.pop(); // restos sueltos al final («… QS», «… gee»): en el permiso todo va en mayúsculas
     return ws.join(" "); }
   function modeloDe(lineas, U) {
     // Ficha técnica: «Denominación comercial»
@@ -55,10 +55,11 @@
     const marca = (d1 && MARCAS.find((x) => lim(d1).toUpperCase().includes(x))) || marcaDe(U);
     if (d3) return { modelo: lim(d3).replace(/\s+\S*\d+\.\d+.*$/, ""), marca };
     // Sin casillas legibles: el modelo va justo después del código de tipo (D.2, con «/») o de la marca
-    const iCod = lineas.findIndex((l) => /\bD\s?[.,]\s?2\b/i.test(l) || /[A-Z0-9]{4,}\/[A-Z0-9]{4,}/i.test(l));
+    const iCod = lineas.findIndex((l) => /\bD\s?[.,]\s?2\b/i.test(l) || /\b[A-Z0-9]*\d[A-Z0-9]*\s?\/\s?[A-Z0-9]{3,}/i.test(l)); // código de tipo (con cifras: no confundir con «VALENCIA/VALÈNCIA»)
     const iMarca = iCod >= 0 ? iCod : lineas.findIndex((l) => marca && lim(l).toUpperCase() === marca);
     for (let i = (iMarca >= 0 ? iMarca + 1 : 0); i < Math.min(lineas.length, (iMarca >= 0 ? iMarca + 5 : 0)); i++) {
       const v = lim(lineas[i]).toUpperCase(); if (!v || /[\/*]/.test(v) || NO_MODELO.test(v) || v === marca || v.length > 40) continue;
+      if (/^\W*[A-Z]\s?[.,]\s?\d/.test(v) || /^[A-HJ-NPR-Z0-9]{17}$/.test(v.replace(/\s/g, ""))) continue; // otra casilla (C.1.1…) o el bastidor
       if (/[A-Z]/.test(v) && /\d/.test(v) && /^[A-Z0-9ÁÉÍÓÚÑ .+-]+$/.test(v)) return { modelo: v, marca };
     }
     return { modelo: "", marca };
@@ -82,9 +83,11 @@
     if (i0 < 0) return [];
     const out = [];
     for (let i = i0 + 1; i < Math.min(lineas.length, i0 + 9) && out.length < 2; i++) {
-      const v = quitarCola(lineas[i]); const U = v.toUpperCase();
-      if (!v || /\d/.test(lineas[i].split(/\s(?=P\.\d|[\[(]?\d)/)[0]) || NO_NOMBRE.test(U) || MARCAS.includes(U)) continue;
-      if (/\//.test(lineas[i].split(/\s(?=P\.\d|[\[(]?\d)/)[0]) || PROVINCIAS.some((p) => sinAcentos(U).split(" ").join(" ").startsWith(sinAcentos(p)))) continue; // provincia (I.2)
+      const li = lineas[i].replace(/^\W*[A-Z€]?\s?[.,]\s?\d{1,2}(\s?[.,]\s?\d{1,2})*[|\])}]?\s+(?=[A-ZÁÉÍÓÚÑ]{2})/i, "");
+      if (out.length && (MARCAS.includes(lim(li).toUpperCase()) || /[A-Z0-9]*\d[A-Z0-9]*\s?\/\s?[A-Z0-9]{3,}/i.test(li) || /^\W*D\s?[.,]\s?[1-4]\b/i.test(li))) break; // ya es la marca o el código de tipo
+      const v = quitarCola(li); const U = v.toUpperCase();
+      if (!v || /\d/.test(li.split(/\s(?=P\.\d|[\[(]?\d)/)[0]) || NO_NOMBRE.test(U) || MARCAS.includes(U)) continue;
+      if (/\//.test(li.split(/\s(?=P\.\d|[\[(]?\d)/)[0]) || PROVINCIAS.some((p) => sinAcentos(U).split(" ").join(" ").startsWith(sinAcentos(p)))) continue; // provincia (I.2)
       const ws = U.split(" ").filter(Boolean); if (!ws.length || !ws.some((w) => w.length >= 3) || ws.some((w) => w.length > 20)) continue;
       out.push(v);
     }
@@ -100,8 +103,8 @@
   function leerDatos(texto) {
     const lineas = String(texto || "").replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
     const U = lineas.join("\n").toUpperCase();
-    let apellidos = quitarCola(casilla(lineas, /C\s?[.,]\s?1\s?[.,]\s?1[1lI|\])]?(?!\d)\W*/i));
-    let nombre = quitarCola(casilla(lineas, /C\s?[.,]\s?1\s?[.,]\s?2[1lI|\])]?(?!\d)\W*/i));
+    let apellidos = quitarCola(casilla(lineas, /[C€]\s?[.,]\s?1\s?[.,]\s?4?[1lI][1lI|\])]?(?!\d)\W*/i));
+    let nombre = quitarCola(casilla(lineas, /[C€]\s?[.,]\s?1\s?[.,]\s?2[1lI|\])]?(?!\d)\W*/i));
     if (!apellidos || !nombre) { const t = titularSinCasillas(lineas); if (!apellidos && t[0] && t[0] !== nombre) apellidos = t[0]; if (!nombre && t[1] && t[1] !== apellidos) nombre = t[1]; }
     const { modelo, marca } = modeloDe(lineas, U);
     const r = { apellidos, nombre, matricula: matriculaDe(lineas), bastidor: bastidorDe(U), marca, modelo };
@@ -128,6 +131,19 @@
     x.translate(W / 2, H / 2); x.rotate(a); x.filter = "grayscale(1) contrast(1.25)"; x.drawImage(im, -w / 2, -hh / 2, w, hh);
     return c;
   }
+  // Libreto abierto (permiso: dos páginas una al lado de la otra): busca el pliegue hacia el centro
+  // y devuelve las dos mitades; si la foto no es apaisada, nada
+  function mitades(c) {
+    const W = c.width, H = c.height; if (W < H * 1.15) return null;
+    const x = c.getContext("2d", { willReadFrequently: true }); const d = x.getImageData(0, 0, W, H).data;
+    let s = 0, n = 0; for (let i = 0; i < d.length; i += 64) { s += d[i]; n++; } const thr = (s / n) * 0.75;
+    // cuántas veces cambia de claro a oscuro cada columna: en el pliegue no cruza ni texto ni rayas de la tabla
+    const col = new Float32Array(W), prev = new Uint8Array(W); for (let y = 0; y < H; y++) { const o = y * W * 4; for (let X = 0; X < W; X++) { const k = d[o + X * 4] < thr ? 1 : 0; if (y && k !== prev[X]) col[X]++; prev[X] = k; } }
+    const a = Math.round(W * 0.35), b = Math.round(W * 0.65), r = Math.max(4, Math.round(W / 200)); let mejor = -1, mv = Infinity;
+    for (let X = a; X <= b; X++) { let t = 0; for (let k = -r; k <= r; k++) t += col[X + k] || 0; if (t < mv) { mv = t; mejor = X; } }
+    const corta = (x0, w) => { const m = document.createElement("canvas"); m.width = w; m.height = H; m.getContext("2d").drawImage(c, x0, 0, w, H, 0, 0, w, H); return m; };
+    return [corta(0, mejor), corta(mejor, W - mejor)];
+  }
   // Cuánto está torcida la foto (perfil de proyección de las líneas de texto): devuelve el giro que la endereza
   function inclinacion(im) {
     const L = Math.max(im.naturalWidth, im.naturalHeight); const k = 600 / L; const w = Math.round(im.naturalWidth * k), hh = Math.round(im.naturalHeight * k);
@@ -153,6 +169,12 @@
       if (!mejor || r.puntos > mejor.puntos) mejor = r;
       if (mejor.puntos >= 7) break;
     }
+    // Libreto abierto: cada página por separado (si no, el lector mezcla las líneas de las dos y se confunden las casillas)
+    if (mejor && mejor.puntos >= 2) { try { const ms = mitades(lienzo(im, mejor.giro, 1.3));
+      if (ms) { onPaso && onPaso("Leyendo cada página por separado…"); let txt = "";
+        try { await w.setParameters({ tessedit_pageseg_mode: "4" }); for (const m of ms) { const { data } = await w.recognize(m); txt += data.text + "\n"; } } // cada página es una sola columna
+        finally { await w.setParameters({ tessedit_pageseg_mode: "3" }); }
+        const r2 = leerDatos(txt); if (r2.puntos >= 2) { r2.texto = txt; r2.giro = mejor.giro; mejor = fusionar(r2, mejor, mejor.texto); } } } catch (e) {} } // manda lo leído por páginas; lo que falte, de la lectura entera
     // Segunda pasada más grande: completa lo que falte y afina el nombre (el lector a veces se come la primera letra)
     if (mejor && mejor.puntos >= 2) { try { onPaso && onPaso("Repasando el documento…");
       const { data } = await w.recognize(lienzo(im, mejor.giro, 1.6)); fusionar(mejor, leerDatos(data.text), data.text); } catch (e) {} }
@@ -195,5 +217,5 @@
           h("button", { type: "button", "data-leer-usar": "1", onClick: () => { onUsar({ ...d, matricula: U.normMat ? U.normMat(d.matricula) : d.matricula, bastidor: String(d.bastidor || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), file: archivo.current }); setAbierto(false); setD(null); }, style: btn(T, "p") }, "Usar estos datos"))) : null);
   }
 
-  window.AcllarLeerDoc = { LeerDocumento, leerDatos, leerFoto, afinar, fusionar, inclinacion, lienzo };
+  window.AcllarLeerDoc = { LeerDocumento, leerDatos, leerFoto, afinar, fusionar, inclinacion, lienzo, mitades };
 })();
