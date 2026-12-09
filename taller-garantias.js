@@ -91,7 +91,7 @@
   const est = (k) => EST[k] || { l: k || "—", c: "gris", sig: [] };
   const FASES = ["Consulta", "Análisis y respuesta", "Fabricante / empresa", "Cita o envío", "Cerrado"];
   const CAMPOS = { reclamaciones: "Nºs de gestión del fabricante", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviada", estado: "Estado", fabricante: "Fabricante", descripcion: "Descripción", reclamacion_no: "Nº de gestión del fabricante", motivo_cierre: "Motivo del cierre", resultado: "Resultado", concesionario: "Concesionario", cita_at: "Cita",
-    notas: "Notas", vehiculo: "Vehículo", tramitada_at: "Tramitada", resolucion_at: "Resolución", horas: "Horas", horas_aprobadas: "Horas aprobadas", mecanico: "Mecánico", fecha: "Fecha",
+    notas: "Notas", vehiculo: "Vehículo", tramitada_at: "Tramitada", resolucion_at: "Resolución", horas: "Horas", horas_aprobadas: "Horas aprobadas", mecanico: "Mecánico", fecha: "Fecha", hecho_at: "Resuelto", hecho_por: "Resuelto por",
     referencia: "Referencia", cantidad: "Cantidad", origen_pieza: "Origen", repuesto_recibido_at: "Recibida / repuesta", anulada: "Anulada", fecha_entrada: "Entrada", archivado: "Archivado",
     cobertura: "Cobertura", responde: "Quién responde", empresa: "Empresa", gestiones: "Nºs de gestión", info_pedida_at: "Información pedida", cliente_informado_at: "Cliente informado", presupuesto_caso_id: "Presupuesto en Casos", tipo: "Tipo", caso_id: "Caso" };
   const num = (v) => (v === "" || v == null ? null : Number(String(v).replace(",", ".")));
@@ -723,7 +723,11 @@
         p.responde === "empresa" ? h(TextoCampo, { T, "data-g-empresa": n, valor: p.empresa, lista: "acllar-empresas-garantia", placeholder: "¿Qué empresa? (Thetford, Truma…)", onSave: (v) => updLinea(p.id, { empresa: v }), style: { width: "210px" } }) : null),
       h("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginTop: "8px" } }, h("span", { style: lbl }, "Horas"),
         h(HorasCampo, { T, valor: p.horas, onSave: (v) => updLinea(p.id, { horas: v }) }),
-        ElegirMecanico ? h(ElegirMecanico, { T, value: p.mecanico || null, onChange: (m) => updLinea(p.id, { mecanico: m || null }), compacto: true }) : null),
+        ElegirMecanico && !p.hecho_at ? h(ElegirMecanico, { T, value: p.mecanico || null, onChange: (m) => updLinea(p.id, { mecanico: m || null }), compacto: true }) : null,
+        p.hecho_at ? h("span", { "data-g-resuelto-ok": n, title: "Pulsa para desmarcar", onClick: () => { if (window.confirm("¿Desmarcar este problema como resuelto?")) updLinea(p.id, { hecho_at: null, hecho_por: null }); }, style: { cursor: "pointer" } },
+            h(Chip, { c: "verde" }, `✓ Resuelto · ${(p.hecho_por || []).join(" y ") || p.mecanico || "—"} · ${fFecha(String(p.hecho_at).slice(0, 10))}`))
+          : h("button", { "data-g-resuelto": n, title: p.mecanico ? `Marcar resuelto por ${p.mecanico}` : "Elige antes el mecánico que lo resolvió", onClick: () => { if (!p.mecanico) { window.alert("Elige antes el mecánico que lo resolvió."); return; } updLinea(p.id, { hecho_at: new Date().toISOString(), hecho_por: [p.mecanico] }); },
+              style: { ...btn(T, "p"), fontSize: "11.5px", padding: "4px 10px", background: CH.verde.fg, borderColor: CH.verde.fg, opacity: p.mecanico ? 1 : 0.5 } }, "✓ RESUELTO")),
       pz.length ? h("table", { style: { width: "100%", borderCollapse: "collapse", marginTop: "8px" } }, h("tbody", null, pz.map((l) => h("tr", { key: l.id, style: { opacity: l.anulada ? 0.45 : 1, textDecoration: l.anulada ? "line-through" : "none" } },
         h("td", { style: { ...td, fontFamily: "'JetBrains Mono', monospace", fontSize: "12px", width: "110px" } }, l.referencia || "—"), h("td", { style: td }, l.descripcion), h("td", { style: { ...td, fontWeight: 700, width: "50px" } }, `× ${Number(l.cantidad || 1)}`),
         h("td", { style: { ...td, width: "150px" } }, h("select", { "aria-label": "Origen de la pieza", value: l.origen_pieza || "fabricante", disabled: l.anulada, onChange: (e) => updLinea(l.id, { origen_pieza: e.target.value }), style: { ...inp(T), padding: "3px 6px", fontSize: "12px" } },

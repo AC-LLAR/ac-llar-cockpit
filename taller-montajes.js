@@ -652,7 +652,7 @@
   // Mejor tramo libre del mecánico ese día (su jornada menos sus citas), hasta maxMin minutos de trabajo
   function tramoLibre(C, mec, k, citas, maxMin) {
     const t = C.turnosDe(mec), ini = t[0][0], fin = t[t.length - 1][1];
-    const ocup = citas.filter((c) => c.mecanico === mec && C.keyD(new Date(c.inicio)) === k).map((c) => {
+    const ocup = citas.filter((c) => (c.mecanicos && c.mecanicos.length ? c.mecanicos : [c.mecanico]).includes(mec) && C.keyD(new Date(c.inicio)) === k).map((c) => {
       if (c.todo_dia) return [0, 24 * 60]; const a = new Date(c.inicio), b = new Date(c.fin);
       return [a.getHours() * 60 + a.getMinutes(), C.keyD(b) === k ? b.getHours() * 60 + b.getMinutes() : 24 * 60]; }).sort((x, y) => x[0] - y[0]);
     const huecos = []; let cur = ini;
@@ -686,7 +686,7 @@
     else limite = addDia(desde, BUSCAR_MAS_DIAS); // sin fecha de entrega (p. ej. preparación de un VO): lo antes posible
     const hasta = addDia(limite > desde ? limite : desde, BUSCAR_MAS_DIAS);
     const R = await C.cupoRango(C.keyD(desde), C.keyD(hasta));
-    const { data } = await sb().from("citas").select("id,inicio,fin,todo_dia,mecanico,estado,tipo").eq("estado", "programada").gte("inicio", desde.toISOString()).lt("inicio", addDia(hasta, 1).toISOString()).limit(5000);
+    const { data } = await sb().from("citas").select("id,inicio,fin,todo_dia,mecanico,mecanicos,estado,tipo").eq("estado", "programada").gte("inicio", desde.toISOString()).lt("inicio", addDia(hasta, 1).toISOString()).limit(5000);
     const citas = data || [];
     const dias = []; for (let d = new Date(desde); d <= hasta; d = addDia(d, 1)) { if (!C.laborable(d)) continue; const k = C.keyD(d); const ops = opcionesDia(C, k, R.de(k), citas);
       if (ops.length) dias.push({ k, ops, horas: ops.reduce((t, o) => t + o.horas, 0), aTiempo: d <= limite }); }
@@ -738,7 +738,7 @@
       const prueba = { tipo: "taller", mecanico: f.mecanico, estado: "programada", horas_estimadas: horasF };
       if (!forzado) {
         const info = (await C.cupoRango(f.fecha, f.fecha)).de(f.fecha); const r = C.comprobarCupo(info, prueba);
-        const { data: sol } = await sb().from("citas").select("id,inicio,fin").eq("mecanico", f.mecanico).eq("estado", "programada").lt("inicio", b.toISOString()).gt("fin", a.toISOString()).limit(5);
+        const { data: sol } = await sb().from("citas").select("id,inicio,fin").contains("mecanicos", [f.mecanico]).eq("estado", "programada").lt("inicio", b.toISOString()).gt("fin", a.toISOString()).limit(5);
         const fuera = !C.enHorario(a, b, f.mecanico);
         if (!r.ok) { setAviso({ txt: r.txt, cupo: true, mecLibres: r.mecLibres || [] }); return; }
         if ((sol || []).length || fuera) { setAviso({ txt: [fuera ? `Fuera del horario de ${f.mecanico} (${C.txtTurnos(C.turnosDe(f.mecanico))}).` : null, (sol || []).length ? `${f.mecanico} ya tiene otra cita a esa hora (${sol.map((x) => `${hhmm(new Date(x.inicio).getHours() * 60 + new Date(x.inicio).getMinutes())}–${hhmm(new Date(x.fin).getHours() * 60 + new Date(x.fin).getMinutes())}`).join(", ")}).` : null].filter(Boolean).join(" "), solo: true }); return; }

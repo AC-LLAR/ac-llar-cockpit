@@ -320,7 +320,8 @@
   const ponerMecanico = async (filtro, mec) => {
     let q = sb().from("citas").select("id,inicio").eq("estado", "programada"); Object.keys(filtro).forEach((k) => { q = q.eq(k, filtro[k]); });
     const r = await q.order("inicio", { ascending: false }).limit(1); const c = (r.data || [])[0]; if (!c) return false;
-    const u = await sb().from("citas").update({ mecanico: mec || null }).eq("id", c.id); return !u.error;
+    const l = Array.isArray(mec) ? mec : mec ? [mec] : [];
+    const u = await sb().from("citas").update({ mecanicos: l, mecanico: l[0] || null }).eq("id", c.id); return !u.error;
   };
   // Mecánico de la cita del caso o de la garantía, con botones para cambiarlo
   // Huecos del taller el día de la cita del caso (aviso; las citas se cuadran en el calendario)
@@ -338,16 +339,77 @@
     return h("div", { "data-crm-cupo": r.res.ok ? "ok" : "no", style: { fontSize: "12.5px", borderRadius: "10px", padding: "7px 10px", background: r.res.ok ? T.bg : "#FEF2F2", color: r.res.ok ? T.inkSoft : "#991B1B", border: r.res.ok ? "none" : `1px solid ${T.danger}` } },
       r.res.ok ? `Ese día: ${r.txt}.` : h(React.Fragment, null, h("b", null, "⛔ " + r.res.txt), " Cuádrala en el calendario («📅 Dar cita») para ver los días con hueco."));
   }
-  function MecanicoCita({ T, filtro, citaAt }) {
+  function MecanicoCita({ T, filtro, citaAt, cuenta }) {
     const [mec, setMec] = useState(undefined); const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(false);
     const clave = JSON.stringify(filtro);
-    useEffect(() => { let vivo = true; if (!citaAt) { setMec(undefined); return; } let q = sb().from("citas").select("id,mecanico,inicio").eq("estado", "programada"); Object.keys(filtro).forEach((k) => { q = q.eq(k, filtro[k]); });
-      q.order("inicio", { ascending: false }).limit(1).then(({ data }) => { if (vivo) setMec(((data || [])[0] || { mecanico: null }).mecanico || null); }); return () => { vivo = false; }; }, [clave, citaAt]);
+    useEffect(() => { let vivo = true; if (!citaAt) { setMec(undefined); return; } let q = sb().from("citas").select("id,mecanico,mecanicos,inicio").eq("estado", "programada"); Object.keys(filtro).forEach((k) => { q = q.eq(k, filtro[k]); });
+      q.order("inicio", { ascending: false }).limit(1).then(({ data }) => { const c = (data || [])[0]; if (vivo) setMec(c ? (c.mecanicos && c.mecanicos.length ? c.mecanicos : c.mecanico ? [c.mecanico] : []) : []); }); return () => { vivo = false; }; }, [clave, citaAt, cuenta]);
     if (!citaAt || mec === undefined) return null;
     return h("div", { "data-mec-cita": "1", style: { display: "flex", flexDirection: "column", gap: "5px" } },
-      h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Mecánico de la cita"),
-      h(ElegirMecanico, { T, value: mec, disabled: trab, compacto: true, onChange: async (m) => { setTrab(true); setMsg(""); const ok = await ponerMecanico(filtro, m); setTrab(false); if (ok) { setMec(m); setMsg(m ? `Asignada a ${m}.` : "Sin mecánico."); } else setMsg("No se pudo cambiar (¿la cita está en el calendario?)."); } }),
+      h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Mecánicos de la cita (pueden ser varios a la vez; cada uno ocupa su hueco)"),
+      h(ElegirMecanicos, { T, value: mec, disabled: trab, onChange: async (l) => { setTrab(true); setMsg(""); const ok = await ponerMecanico(filtro, l); setTrab(false); if (ok) { setMec(l); setMsg(l.length ? `Cita con ${l.join(" y ")}.` : "Sin mecánico."); } else setMsg("No se pudo cambiar (¿la cita está en el calendario?)."); } }),
       msg ? h("div", { style: { fontSize: "12px", color: /No se pudo/.test(msg) ? T.danger : T.inkSoft } }, msg) : null);
+  }
+  // ---------- Trabajos del caso: un problema por línea, cada uno con su mecánico (pueden trabajar dos a la vez) ----------
+  // Los mecánicos de la cita siguen a los de los trabajos (lo hace la base de datos).
+  const ElegirMecanicos = ({ T, value, onChange, disabled }) => h("div", { "data-mecs-elegir": "1", style: { display: "flex", gap: "5px", flexWrap: "wrap" } },
+    MECANICOS_CAL.map(([m, c]) => { const on = (value || []).includes(m);
+      return h("button", { key: m, type: "button", disabled, "data-mecs": m, "aria-pressed": on, onClick: () => onChange(on ? value.filter((x) => x !== m) : [...(value || []), m]),
+        style: { display: "inline-flex", alignItems: "center", gap: "5px", padding: "3px 9px", borderRadius: "999px", cursor: disabled ? "default" : "pointer", fontSize: "12px", fontWeight: 700, border: `2px solid ${c}`, background: on ? c : T.surface, color: on ? "#fff" : T.ink } },
+        h("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: on ? "#fff" : c } }), m); }));
+  const partirTrabajos = (txt) => { const g = window.AcllarGarantias && window.AcllarGarantias._test && window.AcllarGarantias._test.partirProblemas;
+    const l = g ? g(txt, "").map((x) => x.t) : String(txt || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    return l.map((x) => x.replace(/^[\s•·▪◦●○\-–—*\d.)]+/, "").trim()).filter((x) => x.length > 2).map((x) => x.charAt(0).toUpperCase() + x.slice(1)); };
+  function TrabajosCaso({ T, caso, onChanged }) {
+    const I = inp(T);
+    const [ts, setTs] = useState(null); const [prop, setProp] = useState(null); const [nuevo, setNuevo] = useState(""); const [hecho, setHecho] = useState(null); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
+    const cargar = async () => { const { data } = await sb().from("caso_trabajos").select("*").eq("caso_id", caso.id).order("orden").order("created_at"); setTs(data || []); };
+    useEffect(() => { cargar(); }, [caso.id]);
+    if (!ts) return null;
+    const vivos = ts.filter((t) => !t.anulado), quitados = ts.filter((t) => t.anulado);
+    const listo = async () => { await cargar(); onChanged && onChanged(); };
+    const up = async (t, patch) => { setTrab(true); const { error } = await sb().from("caso_trabajos").update(patch).eq("id", t.id); setTrab(false); if (error) setMsg("No se pudo guardar: " + error.message); await listo(); };
+    const add = async (lista) => { if (!lista.length) return; setTrab(true);
+      const { error } = await sb().from("caso_trabajos").insert(lista.map((d, i) => ({ caso_id: caso.id, descripcion: d, orden: ts.length + i })));
+      setTrab(false); if (error) { setMsg("No se pudo añadir: " + error.message); return false; } await listo(); return true; };
+    const porMec = {}; vivos.forEach((t) => { const k = t.mecanico || "Sin asignar"; porMec[k] = (porMec[k] || 0) + 1; });
+    const nHechos = vivos.filter((t) => t.hecho_at).length;
+    return h("div", { "data-crm-trabajos": `${nHechos}/${vivos.length}`, style: { display: "flex", flexDirection: "column", gap: "6px", borderTop: `1px solid ${T.border}`, paddingTop: "8px" } },
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+        h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "TRABAJOS · cada uno con su mecánico"),
+        vivos.length ? h("span", { style: { fontSize: "12px", fontWeight: 700, color: nHechos === vivos.length ? T.ok : T.inkSoft } }, `${nHechos} de ${vivos.length} hechos · ${Object.entries(porMec).map(([m, n]) => `${m} ${n}`).join(" · ")}`) : null),
+      !vivos.length && !prop ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+        h("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Separa la consulta en trabajos para asignar cada uno a un mecánico (pueden trabajar dos a la vez en el mismo vehículo)."),
+        caso.consulta ? h("button", { "data-crm-trab-partir": "1", onClick: () => setProp(partirTrabajos(caso.consulta).map((t) => ({ t, on: true }))), style: { ...btn(T, "s"), fontSize: "12.5px" } }, "Separar la consulta en trabajos") : null) : null,
+      prop ? h("div", { "data-crm-trab-prop": "1", style: { background: T.bg, borderRadius: "10px", padding: "8px", display: "flex", flexDirection: "column", gap: "5px" } },
+        h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Revisa los trabajos (corrige, separa o quita) y añádelos:"),
+        prop.map((x, i) => h("div", { key: i, style: { display: "flex", gap: "6px", alignItems: "center" } },
+          h("input", { type: "checkbox", checked: x.on, onChange: (e) => setProp((p) => p.map((y, j) => (j === i ? { ...y, on: e.target.checked } : y))), "aria-label": "Incluir" }),
+          h("input", { value: x.t, "data-crm-trab-prop-txt": String(i), onChange: (e) => setProp((p) => p.map((y, j) => (j === i ? { ...y, t: e.target.value } : y))), style: { ...I, padding: "4px 8px", flex: 1 } }))),
+        h("div", { style: { display: "flex", gap: "6px" } },
+          h("button", { onClick: () => setProp((p) => [...p, { t: "", on: true }]), style: { ...btn(T, "s"), fontSize: "12px" } }, "+ otro"),
+          h("button", { "data-crm-trab-prop-ok": "1", disabled: trab, onClick: async () => { if (await add(prop.filter((x) => x.on && x.t.trim()).map((x) => x.t.trim()))) setProp(null); }, style: btn(T, "p") }, "Añadir estos trabajos"),
+          h("button", { onClick: () => setProp(null), style: btn(T) }, "Cancelar"))) : null,
+      vivos.map((t, i) => h("div", { key: t.id, "data-crm-trabajo": t.descripcion, style: { display: "flex", flexDirection: "column", gap: "4px", padding: "6px 8px", borderRadius: "10px", background: T.bg, borderLeft: `4px solid ${t.hecho_at ? CH.verde.bd : t.mecanico ? (MECANICOS_CAL.find((m) => m[0] === t.mecanico) || [0, T.border])[1] : T.border}` } },
+        h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+          h("b", { style: { flex: "1 1 200px", fontSize: "13.5px", textDecoration: t.hecho_at ? "line-through" : "none" } }, `${i + 1}. ${t.descripcion}`),
+          h("input", { type: "number", min: 0, step: 0.5, defaultValue: t.horas != null ? t.horas : "", placeholder: "h", "aria-label": `Horas: ${t.descripcion}`, title: "Horas de este trabajo (para las estadísticas)",
+            onBlur: (e) => { const v = e.target.value === "" ? null : Number(e.target.value); if (v !== (t.horas == null ? null : Number(t.horas))) up(t, { horas: v }); }, style: { ...I, width: "62px", padding: "3px 6px", fontSize: "12.5px" } }),
+          t.hecho_at ? h("span", { "data-crm-trab-hecho-ok": t.descripcion, title: "Pulsa para desmarcar", onClick: () => { if (window.confirm(`¿Desmarcar “${t.descripcion}” como hecho?`)) up(t, { hecho_at: null, hecho_por: null }); }, style: { cursor: "pointer" } },
+              h(Chip, { c: "verde" }, `✓ Hecho · ${(t.hecho_por || []).join(" y ") || "—"} · ${fFecha(String(t.hecho_at).slice(0, 10))}`))
+            : h("button", { "data-crm-trab-hecho": t.descripcion, disabled: trab, onClick: () => setHecho(hecho && hecho.id === t.id ? null : { id: t.id, mecs: t.mecanico ? [t.mecanico] : [] }), style: { ...btn(T, "p"), fontSize: "11.5px", padding: "4px 10px", background: CH.verde.fg, borderColor: CH.verde.fg } }, "✓ HECHO"),
+          !t.hecho_at ? h("button", { "data-crm-trab-quitar": t.descripcion, onClick: () => { if (window.confirm(`¿Quitar “${t.descripcion}”? Queda en el historial.`)) up(t, { anulado: true }); }, style: { ...btn(T, "s"), fontSize: "11.5px", padding: "3px 8px", color: T.inkSoft } }, "Quitar") : null),
+        t.hecho_at ? null : h(ElegirMecanico, { T, value: t.mecanico || null, disabled: trab, compacto: true, onChange: (m) => up(t, { mecanico: m || null }) }),
+        hecho && hecho.id === t.id ? h("div", { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", background: T.surface, borderRadius: "8px", padding: "6px" } },
+          h("span", { style: { fontSize: "12px", fontWeight: 700 } }, "¿Quién lo hizo?"), h(ElegirMecanicos, { T, value: hecho.mecs, onChange: (l) => setHecho((x) => ({ ...x, mecs: l })) }),
+          h("button", { "data-crm-trab-hecho-confirma": t.descripcion, disabled: !hecho.mecs.length || trab, onClick: async () => { const l = hecho.mecs; setHecho(null); await up(t, { hecho_at: new Date().toISOString(), hecho_por: l }); }, style: btn(T, "p") }, "Marcar hecho"),
+          h("button", { onClick: () => setHecho(null), style: btn(T, "s") }, "×")) : null)),
+      vivos.length || prop ? h("div", { style: { display: "flex", gap: "6px" } },
+        h("input", { value: nuevo, onChange: (e) => setNuevo(e.target.value), onKeyDown: async (e) => { if (e.key === "Enter" && nuevo.trim()) { if (await add([nuevo.trim()])) setNuevo(""); } }, placeholder: "Otro trabajo", "aria-label": "Nuevo trabajo", style: { ...I, flex: 1, padding: "5px 8px" } }),
+        h("button", { "data-crm-trab-add": "1", disabled: trab || !nuevo.trim(), onClick: async () => { if (await add([nuevo.trim()])) setNuevo(""); }, style: btn(T, "s") }, "Añadir")) : null,
+      quitados.length ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Quitados: ", quitados.map((t) => h("span", { key: t.id, style: { marginRight: "8px" } }, h("s", null, t.descripcion), " ",
+        h("button", { onClick: () => up(t, { anulado: false }), style: { border: "none", background: "transparent", color: T.rust, cursor: "pointer", fontSize: "12px", fontWeight: 700 } }, "volver a poner")))) : null,
+      msg ? h("div", { style: { fontSize: "12px", color: T.danger } }, msg) : null);
   }
   const verCal = (fecha) => irA("calendario", { acllar_cal_ir: fecha || new Date().toISOString() });
   // Fabricante probable a partir del modelo (se puede cambiar en el expediente)
@@ -684,7 +746,7 @@
       const ini = new Date(); ini.setHours(0, 0, 0, 0); const fin = new Date(ini.getTime() + 2 * 864e5);
       try {
         // Las citas salen del calendario (todas las programadas de hoy y mañana, tengan o no caso)
-        const r = await sb().from("citas").select("id,inicio,todo_dia,tipo,titulo,mecanico,vehiculo,cliente_id,caso_id,garantia_id,estado").eq("estado", "programada").gte("inicio", ini.toISOString()).lt("inicio", fin.toISOString()).order("inicio").limit(100);
+        const r = await sb().from("citas").select("id,inicio,todo_dia,tipo,titulo,mecanico,mecanicos,vehiculo,cliente_id,caso_id,garantia_id,estado").eq("estado", "programada").gte("inicio", ini.toISOString()).lt("inicio", fin.toISOString()).order("inicio").limit(100);
         const cs = (r.data || []).filter((c) => c.tipo !== "bloqueo");
         const ids = (k) => [...new Set(cs.map((c) => c[k]).filter(Boolean))];
         const [cl, ga, ca] = await Promise.all([
@@ -692,7 +754,7 @@
           ids("garantia_id").length ? sb().from("garantias").select("id,numero").in("id", ids("garantia_id")) : { data: [] },
           ids("caso_id").length ? sb().from("crm_casos").select("id,tipo").in("id", ids("caso_id")) : { data: [] }]);
         const M = (q) => Object.fromEntries((q.data || []).map((x) => [x.id, x])); const C = M(cl), G = M(ga), K = M(ca);
-        setXs(cs.map((c) => ({ kind: c.garantia_id ? "garantia" : c.caso_id ? "caso" : "cita", id: c.garantia_id || c.caso_id || c.id, cita: c, at: c.inicio, mec: c.mecanico,
+        setXs(cs.map((c) => ({ kind: c.garantia_id ? "garantia" : c.caso_id ? "caso" : "cita", id: c.garantia_id || c.caso_id || c.id, cita: c, at: c.inicio, mec: (c.mecanicos && c.mecanicos.length ? c.mecanicos.join(" y ") : c.mecanico),
           quien: C[c.cliente_id] ? nombreCli(C[c.cliente_id]) : c.titulo || "Cita", veh: c.vehiculo ? vehTxt(c.vehiculo) : "",
           que: G[c.garantia_id] ? `Garantía ${G[c.garantia_id].numero}` : K[c.caso_id] ? lblTipos(K[c.caso_id].tipo) : "Cita" })));
       } catch (e) {}
@@ -1227,7 +1289,7 @@
     const [altaMsg, setAltaMsg] = useState(null); // null | "trabajando" | { txt, dup }
     const [ofertaBC, setOfertaBC] = useState(false);
     const [ev, setEv] = useState([]);
-    const [guardando, setGuardando] = useState(false);
+    const [guardando, setGuardando] = useState(false); const [cuentaTrab, setCuentaTrab] = useState(0);
     const [msg, setMsg] = useState("");
     const [pend, setPend] = useState(null); // paso que necesita un dato (cita)
     const [citaTmp, setCitaTmp] = useState(""); const [mecTmp, setMecTmp] = useState(null);
@@ -1259,6 +1321,8 @@
       if (s.to === "en_garantias") return pasar();
       if (s.to === "cita_asignada" && !pend) { setPend(s); setCitaTmp(d.cita_at || ""); return; }
       if (s.envio) { setEnvioPend(s); return; } // pide agencia, nº de seguimiento y dirección
+      if (s.to === "concluido") { const { data: tp } = await sb().from("caso_trabajos").select("descripcion").eq("caso_id", caso.id).eq("anulado", false).is("hecho_at", null);
+        if ((tp || []).length && !window.confirm(`Quedan ${tp.length} trabajo${tp.length > 1 ? "s" : ""} sin marcar como hecho${tp.length > 1 ? "s" : ""}: ${tp.map((x) => x.descripcion).join(" · ")}. ¿Concluir igualmente?`)) return; }
       const patch = { estado: s.to, recordar_at: null, ...(s.set || {}) };
       if (est(s.to).fin) patch.cerrado_at = NOW;
       if (s.to === "cita_asignada") patch.cita_at = fromLocalInput(citaTmp);
@@ -1605,7 +1669,8 @@
               h(Field, { T, label: "Horas de trabajo estimadas" }, h("input", { type: "number", min: 0, step: 0.5, "data-crm-horas": "1", "aria-label": "Horas de trabajo estimadas", value: d.horas_estimadas, onChange: set("horas_estimadas"), placeholder: "p. ej. 3", style: I }))),
             h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Hasta 4 h: el mecánico puede hacer otra ese día · más de 4 h: ese día solo hace esta. Se copian a la cita del calendario."),
             h(CupoCaso, { T, caso, citaAt: fromLocalInput(d.cita_at), horas: d.horas_estimadas }),
-            h(MecanicoCita, { T, filtro: { caso_id: caso.id }, citaAt: caso.cita_at }),
+            h(TrabajosCaso, { T, caso, onChanged: () => setCuentaTrab((n) => n + 1) }),
+            h(MecanicoCita, { T, filtro: { caso_id: caso.id }, citaAt: caso.cita_at, cuenta: cuentaTrab }),
             h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
               caso.cita_at ? h("button", { "data-crm-vercal": "1", onClick: () => verCal(caso.cita_at), style: { ...btn(T, "s"), fontSize: "12.5px" } }, "📅 Ver la cita en el calendario") : null,
               h("button", { "data-crm-darcal": "1", onClick: () => darCitaCal({ caso_id: caso.id }, caso.cita_at), style: { ...btn(T, "s"), fontSize: "12.5px" } }, caso.cita_at ? "📅 Otra cita en el calendario" : "📅 Dar cita en el calendario")))),
