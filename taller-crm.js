@@ -81,7 +81,8 @@
   const est = (k) => E[k] || { l: k || "—", f: "consulta", c: "gris", sig: [] };
   const FASES = [["consulta", "Consulta"], ["presupuesto", "Presupuesto"], ["piezas", "Piezas"], ["cita", "Cita"], ["retirar", "Para retirar o enviado"]];
   const RECORRIDO = ["consulta", "presupuesto", "piezas", "cita", "retirar"];
-  const CAMPOS = { docs_extra: "Otros documentos de BC", vehiculos_extra: "Otros vehículos", sin_bc: "Cobro sin documento de BC", cobro_metodo: "Forma de pago", cobro_concepto: "Concepto del cobro", movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
+  const SEG_EST = [["pendiente", "Sin enviar al perito"], ["enviado", "Enviado al perito"], ["aprobado", "Aprobado"], ["rechazado", "Rechazado"]];
+  const CAMPOS = { seguro_aseguradora: "Aseguradora", seguro_siniestro: "Nº de siniestro", seguro_perito: "Perito", seguro_estado: "Peritaje", franquicia: "Franquicia (cliente)", franquicia_pagada_at: "Franquicia pagada", seguro_pagado_at: "Seguro pagado", docs_extra: "Otros documentos de BC", vehiculos_extra: "Otros vehículos", sin_bc: "Cobro sin documento de BC", cobro_metodo: "Forma de pago", cobro_concepto: "Concepto del cobro", movil: "Móvil", factura_bc: "Factura de servicio", importe_pactado: "Pactado antes de la visita", vendido_items: "Vendido en la visita", pactado_at: "Foto de lo pactado", pactado_origen: "Origen de lo pactado", pagado_at: "Pago completado", saldo_pagado: "Saldo pagado", envio_agencia: "Agencia del envío", envio_seguimiento: "Nº de seguimiento", envio_direccion: "Dirección de envío", enviado_at: "Enviado", standby_at: "Standby desde", standby_motivo: "Motivo del standby", plazo_desde: "Plazo reiniciado", clave: "Clave", estado: "Estado", proxima_accion: "Próxima acción", responsable: "Responsable", fecha_limite: "Fecha límite", recordar_at: "Recordar el", oferta_bc: "Oferta BC", pedido_bc: "Pedido BC",
     garantia_100: "100 % garantía", senal_importe: "Señal / pagado a cuenta", senal_comprobante_at: "Comprobante", senal_aviso_at: "Aviso a contabilidad", garantia_fabricante: "Fabricante",
     garantia_reclamacion: "Nº reclamación", garantia_ultimo_contacto: "Último contacto fabricante", garantia_resultado: "Resultado garantía", garantia_cubre: "Cubre", garantia_no_cubre: "No cubre",
     piezas_previstas: "Llegada de piezas", cita_at: "Cita", horas_estimadas: "Horas estimadas", cerrado_at: "Cerrado", motivo_cierre: "Motivo de cierre", archivado: "Archivado", rama: "Rama", vehiculo: "Vehículo",
@@ -243,7 +244,7 @@
         const cam = a.map((x) => { const y = de.find((z) => mismoVeh(x, z)); const t = y ? difVeh(y, x) : ""; return t ? `Vehículo ${x.modelo || ""}${x.bc_ps ? " (" + x.bc_ps + ")" : ""}: ${t}` : ""; }).filter(Boolean);
         return [...cam, add.length ? "Vehículo añadido: " + add.map(vehTxt).join(", ") : "", del.length ? "Vehículo quitado de la ficha: " + del.map(vehTxt).join(", ") : "", bc.length ? "Vehículo en BC: " + bc.map((x) => `${vehTxt(x)} (${x.bc_ps})`).join(", ") : ""].filter(Boolean).join(" · ") || "Vehículos actualizados";
       }
-      const f = (x) => (x == null || x === "" ? "—" : k === "docs_extra" ? ((Array.isArray(x) ? x : []).map(txtDoc).filter(Boolean).join(" · ") || "—") : k === "tipo" ? lblTipos(x) : k === "canal" ? lbl(CANALES, x) : typeof x === "boolean" ? (x ? "sí" : "no") : /_at$|fecha_limite/.test(k) ? fFechaHora(x) : Array.isArray(x) ? x.join(", ") : String(x));
+      const f = (x) => (x == null || x === "" ? "—" : k === "docs_extra" ? ((Array.isArray(x) ? x : []).map(txtDoc).filter(Boolean).join(" · ") || "—") : k === "tipo" ? lblTipos(x) : k === "seguro_estado" ? lbl(SEG_EST, x) : k === "canal" ? lbl(CANALES, x) : typeof x === "boolean" ? (x ? "sí" : "no") : /_at$|fecha_limite/.test(k) ? fFechaHora(x) : Array.isArray(x) ? x.join(", ") : String(x));
       return `${CAMPOS[k] || k}: ${f(v.de)} → ${f(v.a)}`;
     });
     return partes.join(" · ") || ev.tipo;
@@ -1160,6 +1161,41 @@
           h("button", { "data-crm-posponer-ok": "1", disabled: !pos || guardando, onClick: async () => { if (await guardar({ recordar_at: fromLocalInput(pos) }, "Pospuesto.")) { setAbrir(false); setPos(""); } }, style: btn(T, "p") }, "Posponer"), h("button", { onClick: () => setAbrir(false), style: btn(T) }, "Cancelar"))
         : h("button", { "data-crm-posponer": "1", onClick: () => setAbrir(true), style: { ...btn(T, "s"), marginTop: "8px" } }, "Recordármelo el…"));
   }
+  // Peritaje / seguro: un solo presupuesto y una sola factura; lo que cambia es quién paga:
+  // el cliente la franquicia y el seguro el resto. Cada parte se marca como pagada por separado.
+  const esPeritaje = (caso) => tiposDe(caso.tipo).includes("peritaje");
+  function SeguroCaso({ T, caso, total, totalDe, guardar, guardando }) {
+    const I = inp(T);
+    const ini = () => ({ seguro_aseguradora: caso.seguro_aseguradora || "", seguro_siniestro: caso.seguro_siniestro || "", seguro_perito: caso.seguro_perito || "", franquicia: caso.franquicia == null ? "" : String(caso.franquicia).replace(".", ",") });
+    const [d, setD] = useState(ini); useEffect(() => { setD(ini()); }, [caso.id, caso.updated_at]);
+    const num = (t) => { const x = String(t || "").trim(); if (!x) return null; const n = Number(x.replace(/\./g, (m, i, s2) => (s2.includes(",") ? "" : m)).replace(",", ".")); return isNaN(n) ? NaN : Math.round(n * 100) / 100; };
+    const fr = num(d.franquicia);
+    const cambios = () => { const p = {}; ["seguro_aseguradora", "seguro_siniestro", "seguro_perito"].forEach((k) => { const v = d[k].trim() || null; if (v !== (caso[k] || null)) p[k] = v; });
+      if (!Number.isNaN(fr) && fr !== (caso.franquicia == null ? null : Number(caso.franquicia))) p.franquicia = fr; return p; };
+    const cam = cambios(); const frG = caso.franquicia == null ? null : Number(caso.franquicia);
+    const parteSeguro = total != null && frG != null ? Math.round((total - frG) * 100) / 100 : null;
+    const pago = (k, l, importe) => h(Row, { T, k: l }, h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" } },
+      importe != null ? h("b", null, eur(importe)) : null,
+      caso[k] ? h("button", { "data-crm-seg-pagado": k, title: "Pulsa para quitar la marca", onClick: () => guardar({ [k]: null }, "Marca de pago quitada."), style: { border: "none", background: "transparent", cursor: "pointer", padding: 0 } }, h(Chip, { c: "verde" }, `✓ Pagado ${fFecha(caso[k])}`))
+        : h("button", { "data-crm-seg-pagar": k, disabled: guardando, onClick: () => guardar({ [k]: NOW }, "Pago apuntado."), style: btn(T, "s") }, "Marcar pagado")));
+    return h(Box, { T, tone: "azul" }, h(Lbl, { T }, "Seguro · peritaje"),
+      h("div", { "data-crm-seguro": "1", style: { display: "flex", flexDirection: "column", gap: "8px" } },
+        h("div", { style: { display: "grid", gridTemplateColumns: "1.2fr 1fr 1.2fr", gap: "8px" } },
+          h(Field, { T, label: "Aseguradora" }, h("input", { "aria-label": "Aseguradora", value: d.seguro_aseguradora, onChange: (e) => setD((x) => ({ ...x, seguro_aseguradora: e.target.value })), style: I })),
+          h(Field, { T, label: "Nº de siniestro" }, h("input", { "aria-label": "Nº de siniestro", value: d.seguro_siniestro, onChange: (e) => setD((x) => ({ ...x, seguro_siniestro: e.target.value })), style: I })),
+          h(Field, { T, label: "Perito y su contacto" }, h("input", { "aria-label": "Perito", value: d.seguro_perito, onChange: (e) => setD((x) => ({ ...x, seguro_perito: e.target.value })), style: I }))),
+        h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Presupuesto al perito"),
+          h(Seg, { T, opts: SEG_EST, value: caso.seguro_estado || "pendiente", onChange: (v) => v !== (caso.seguro_estado || "pendiente") && guardar({ seguro_estado: v }, "Peritaje: " + lbl(SEG_EST, v) + ".") })),
+        h("div", { style: { display: "flex", alignItems: "flex-end", gap: "8px", flexWrap: "wrap" } },
+          h(Field, { T, label: "Franquicia que paga el cliente (€)" }, h("input", { "aria-label": "Franquicia", inputMode: "decimal", value: d.franquicia, onChange: (e) => setD((x) => ({ ...x, franquicia: e.target.value })), placeholder: "p. ej. 200", style: { ...I, width: "140px", textAlign: "right" } })),
+          Number.isNaN(fr) ? h("span", { style: { color: T.danger, fontSize: "12.5px" } }, "Importe no válido") : null,
+          h("div", { style: { flex: 1 } }),
+          h("button", { "data-crm-seguro-guardar": "1", disabled: guardando || !Object.keys(cam).length || Number.isNaN(fr), onClick: () => guardar(cam, "Datos del seguro guardados."), style: btn(T, "p") }, "Guardar")),
+        h("div", { style: { borderTop: `1px solid ${T.border}`, paddingTop: "6px" } },
+          h(Row, { T, k: total != null ? `Total (${totalDe})` : "Total" }, total != null ? h("b", null, `${eur(total)} IVA incl.`) : h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "Vincula la oferta o el pedido de BC")),
+          frG == null ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, textAlign: "right" } }, "Indica la franquicia para repartir el pago entre el cliente y el seguro.")
+            : h(React.Fragment, null, pago("franquicia_pagada_at", "Cliente · franquicia", frG), pago("seguro_pagado_at", `Seguro${caso.seguro_aseguradora ? " · " + caso.seguro_aseguradora : ""}`, parteSeguro)))));
+  }
   // Expediente(s) de la pestaña Garantías ligados a este caso
   // Un caso puede pasar entero a Garantías, o separar solo algunas cosas (p. ej. un peritaje con un USB en garantía):
   // el expediente queda enlazado al caso y comparte su cita (mismo vehículo, mismo cliente, misma visita al taller).
@@ -1495,6 +1531,10 @@
           h(Row, { T, k: "Fecha" }, fFecha(fac.fecha)),
           h(Row, { T, k: "Importe" }, h("b", null, `${eur(fac.importe_iva)} IVA incl.`)),
           h(Row, { T, k: "Cobro en BC" }, fac.cobrada ? h(Chip, { c: "verde" }, "✓ Cobrada")
+            : esPeritaje(caso) && caso.franquicia != null ? h("span", { "data-crm-cobro-bc": "seguro", style: { display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: "3px" } },
+                h(Chip, { c: caso.franquicia_pagada_at ? "verde" : "ambar" }, caso.franquicia_pagada_at ? "✓ Cliente pagó la franquicia" : `Cliente: franquicia ${eur(caso.franquicia)} pendiente`),
+                h(Chip, { c: caso.seguro_pagado_at ? "verde" : "ambar" }, caso.seguro_pagado_at ? "✓ Seguro pagado" : `Seguro: ${eur(Math.round((Number(fac.importe_iva) - Number(caso.franquicia)) * 100) / 100)} pendiente`),
+                caso.franquicia_pagada_at && caso.seguro_pagado_at ? h("span", { style: { fontSize: "11.5px", fontWeight: 600, color: CH.ambar.fg } }, `En BC falta registrar el cobro (${eur(fac.pendiente)})`) : null)
             : caso.pagado_at ? h("span", { "data-crm-cobro-bc": "falta", style: { display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: "3px" } },
                 h(Chip, { c: "verde" }, "✓ Pagado por el cliente"),
                 h("span", { style: { fontSize: "11.5px", fontWeight: 600, color: CH.ambar.fg, textAlign: "right" } }, `En BC falta registrar el cobro (${eur(fac.pendiente)})`))
@@ -1613,6 +1653,8 @@
                   h("button", { "data-crm-descartar": "1", onClick: () => setCerrando(true), style: { ...btn(T, "s"), color: T.inkSoft } }, "✕ Descartar o cerrar sin completar…"))),
           msg ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: /^No se|no lo aceptó/.test(msg) ? T.danger : T.ok } }, msg) : null),
 
+        esPeritaje(caso) ? (() => { const doc = pedido || oferta; const total = fac && fac.importe_iva != null ? Number(fac.importe_iva) : doc && doc.importe_iva != null ? Number(doc.importe_iva) : null;
+          return h(SeguroCaso, { T, caso, total, totalDe: fac ? "factura " + fac.no : doc ? (pedido ? "pedido " : "oferta ") + doc.no : "", guardar, guardando }); })() : null,
         h(ExpedientesCaso, { T, caso, onPasar: pasar, pasando, onSaved }),
         h(CasoFotos, { T, caso }),
         h(Bitacora, { T, caso_id: caso.id, cliente_id: caso.cliente_id, recargar: caso.updated_at }),
