@@ -347,7 +347,7 @@
       q.order("inicio", { ascending: false }).limit(1).then(({ data }) => { const c = (data || [])[0]; if (vivo) setMec(c ? (c.mecanicos && c.mecanicos.length ? c.mecanicos : c.mecanico ? [c.mecanico] : []) : []); }); return () => { vivo = false; }; }, [clave, citaAt, cuenta]);
     if (!citaAt || mec === undefined) return null;
     return h("div", { "data-mec-cita": "1", style: { display: "flex", flexDirection: "column", gap: "5px" } },
-      h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Mecánicos de la cita (pueden ser varios a la vez; cada uno ocupa su hueco)"),
+      h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Mecánicos de la cita (pueden ser varios a la vez; cada uno ocupa sus horas)"),
       h(ElegirMecanicos, { T, value: mec, disabled: trab, onChange: async (l) => { setTrab(true); setMsg(""); const ok = await ponerMecanico(filtro, l); setTrab(false); if (ok) { setMec(l); setMsg(l.length ? `Cita con ${l.join(" y ")}.` : "Sin mecánico."); } else setMsg("No se pudo cambiar (¿la cita está en el calendario?)."); } }),
       msg ? h("div", { style: { fontSize: "12px", color: /No se pudo/.test(msg) ? T.danger : T.inkSoft } }, msg) : null);
   }
