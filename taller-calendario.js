@@ -51,10 +51,10 @@
     const salidas = (reservas || []).filter((r) => r.activo !== false && r.salida_at && keyD(new Date(r.salida_at)) === k && SEDES_TALLER.includes(r.sede_salida)).length;
     const alq = Math.floor(salidas / SALIDAS_POR_HUECO);
     const cap = Math.max(0, disp.length * HUECOS_MEC - alq);
-    const porMec = Object.fromEntries(MEC_CUPO.map((m) => [m, { disponible: disp.includes(m), usado: 0, aus: ausenciaDe(vacs, m, k) || (bloqueoDia(citas, k, m) ? { tipo: "ausencia" } : cerrado ? { tipo: "ausencia" } : null) }]));
+    const porMec = Object.fromEntries(MEC_CUPO.map((m) => [m, { disponible: disp.includes(m), usado: 0, horas: 0, aus: ausenciaDe(vacs, m, k) || (bloqueoDia(citas, k, m) ? { tipo: "ausencia" } : cerrado ? { tipo: "ausencia" } : null) }]));
     let usado = 0;
     (citas || []).filter((c) => c.id !== excluirId && keyD(new Date(c.inicio)) === k).forEach((c) => { if (!cuentaCupo(c)) return; const ms = mecsDe(c);
-      if (!ms.length) { usado += huecosDe(c); return; } ms.forEach((m) => { if (!porMec[m]) return; const n = huecosMec(c, m); usado += n; porMec[m].usado += n; }); });
+      if (!ms.length) { usado += huecosDe(c); return; } ms.forEach((m) => { if (!porMec[m]) return; const n = huecosMec(c, m); usado += n; porMec[m].usado += n; porMec[m].horas += horasDeMec(c, m); }); });
     return { k, cap, usado, libres: cap - usado, disp, salidas, alq, porMec, cerrado: !!cerrado };
   }
   // ¿Cabe la cita? → { ok, txt, mecLibres }
@@ -69,6 +69,18 @@
     if (info.usado + n > info.cap) return { ok: false, n, dia: true, txt: `Día completo: ${info.usado} de ${info.cap} huecos ocupados${info.alq ? ` (las ${info.salidas} salidas de alquiler restan ${info.alq})` : ""}${MEC_CUPO.length - info.disp.length ? ` · faltan ${MEC_CUPO.filter((m) => !info.disp.includes(m)).join(", ")}` : ""}.`, mecLibres: [] };
     if (!ms.length && !mecsDe(c).length && !libresPara.length) return { ok: false, n, dia: true, txt: "Ningún mecánico tiene hueco para una cita así ese día.", mecLibres: [] };
     return { ok: true, n, mecLibres: libresPara };
+  }
+  // ¿Se puede MOVER (o cambiar de mecánico) una cita ya dada? Única condición: que ningún mecánico pase de sus dos turnos
+  // de 4 h ese día (8 h de trabajo). No cuenta citas ni huecos: mover no añade trabajo. (Si el mecánico no está o el taller cierra, tampoco.)
+  const MAX_HORAS_DIA = HUECOS_MEC * HORAS_CORTA;
+  const fH = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+  function comprobarMover(info, c) {
+    if (!cuentaCupo(c) || !info) return { ok: true };
+    if (info.cerrado) return { ok: false, txt: "Taller cerrado ese día (bloqueo de todo el día)." };
+    for (const m of mecsDe(c).filter((x) => MEC_CUPO.includes(x))) { const pm = info.porMec[m], hm2 = horasDeMec(c, m);
+      if (!pm.disponible) return { ok: false, mec: m, txt: `${m} no está ese día (${tipoAus(pm.aus)[1].toLowerCase()}).` };
+      if (pm.horas + hm2 > MAX_HORAS_DIA + 0.01) return { ok: false, mec: m, txt: `${m} pasaría de ${MAX_HORAS_DIA} h ese día: ya tiene ${fH(pm.horas)} h y esta cita es de ${fH(hm2)} h.` }; }
+    return { ok: true };
   }
   // Carga lo necesario para calcular los cupos entre dos días (ambos incluidos)
   async function cupoRango(desdeK, hastaK) {
@@ -403,11 +415,11 @@
     useEffect(() => { let vivo = true; if (!cuenta || !d.fecha) { setCupo(null); setSugDias([]); return; }
       const hasta = keyD(addD(deKey(d.fecha), 28));
       cupoRango(d.fecha, hasta).then((R) => { if (!vivo) return; const info = R.de(d.fecha, inicial.id); setCupo(info);
-        const res = comprobarCupo(info, citaPrueba); const xs = [];
+        const res = (inicial.id ? comprobarMover : comprobarCupo)(info, citaPrueba); const xs = [];
         if (!res.ok) for (let i = 1; i <= 28 && xs.length < 5; i++) { const dd = addD(deKey(d.fecha), i); if (dd.getDay() === 0 || dd.getDay() === 6) continue; const k = keyD(dd); const r2 = comprobarCupo(R.de(k, inicial.id), citaPrueba); if (r2.ok || (r2.mecLibres || []).length) xs.push([k, R.de(k, inicial.id)]); }
         setSugDias(xs); });
       return () => { vivo = false; }; }, [d.fecha, mecsD.join(), d.tipo, horasD, cuenta]);
-    const chequeo = cuenta && cupo ? comprobarCupo(cupo, citaPrueba) : { ok: true };
+    const chequeo = cuenta && cupo ? (inicial.id ? comprobarMover : comprobarCupo)(cupo, citaPrueba) : { ok: true }; // una cita ya dada se mueve con la regla de las 8 h
     // Horas del caso vinculado (si la cita aún no tiene)
     useEffect(() => { if (!inicial.id && !tocado.current && casoSel && Number(casoSel.horas_estimadas) > 0) fijarHoras(casoSel.horas_estimadas, true); }, [casoSel && casoSel.id]);
     // Horas de una garantía: suma de las horas de sus problemas
@@ -420,7 +432,7 @@
       setErr(""); const [a, b] = rango();
       if (!(b > a)) { setErr("La hora de fin tiene que ser posterior a la de inicio."); return; }
       let motivoForzada = null;
-      if (cuenta) { const info = (await cupoRango(d.fecha, d.fecha)).de(d.fecha, inicial.id); const r0 = comprobarCupo(info, citaPrueba); setCupo(info);
+      if (cuenta) { const info = (await cupoRango(d.fecha, d.fecha)).de(d.fecha, inicial.id); const r0 = (inicial.id ? comprobarMover : comprobarCupo)(info, citaPrueba); setCupo(info);
         if (!r0.ok) { if (!esAdminCal()) { setErr(r0.txt + " Elige otro mecánico u otro día."); return; }
           if (!forzar || !forzar.motivo.trim()) { setForzar({ motivo: forzar ? forzar.motivo : "" }); setErr(r0.txt + " Para guardarla igualmente, escribe el motivo y pulsa «Forzar igualmente»."); return; }
           motivoForzada = forzar.motivo.trim(); } }
@@ -804,15 +816,17 @@
     // Antes de mover a otro día o mecánico: ¿cabe? (el administrador puede forzar con motivo)
     const cabe = async (c, patch) => { const n = { ...c, ...patch }; const k = keyD(new Date(n.inicio));
       n.horas_estimadas = horasCita(n.mecanico || null, new Date(n.inicio), new Date(n.fin), !!n.todo_dia); // las horas siguen al horario
-      if (!cuentaCupo(n) || (k === keyD(new Date(c.inicio)) && mecsDe(n).join() === mecsDe(c).join() && huecosDe(n) <= huecosDe(c))) return true;
-      const r = comprobarCupo((await cupoRango(k, k)).de(k, c.id), n); if (r.ok) return true;
-      if (!admin) { window.alert(r.txt + (r.mecLibres && r.mecLibres.length ? ` Con hueco: ${r.mecLibres.join(", ")}.` : "") + " No se ha movido."); return false; }
+      if (!cuentaCupo(n)) return true;
+      const r = comprobarMover((await cupoRango(k, k)).de(k, c.id), n); if (r.ok) return true; // mover: solo cuenta no pasar de 8 h por mecánico
+      if (!admin) { window.alert(r.txt + " No se ha movido."); return false; }
       const mot = window.prompt(r.txt + "\n\nPara moverla igualmente, escribe el motivo (queda anotado en la cita):", ""); if (!mot || !mot.trim()) return false; patch.forzada_motivo = mot.trim(); return true; };
     const onMover = async (c, col, m, origen) => { const dur = new Date(c.fin) - new Date(c.inicio); const ini = conMin(col.dia, Math.max(0, m)); const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() };
+      const finConHoras = (mec) => { if (c.todo_dia) return; const h0 = horasDeMec(c, mecsDe(c)[0] || null); if (!(h0 > 0)) return; const a = ini.getHours() * 60 + ini.getMinutes(); const e = finParaHoras(mec || null, a, h0); if (e > a) patch.fin = conMin(col.dia, e).toISOString(); };
       // Vista Día: pasar la cita de la columna de un mecánico a la de otro cambia ese mecánico (los demás se quedan)
       if (col.mec !== undefined && origen && origen.mec !== undefined && (col.mec || null) !== (origen.mec || null)) { const cur = mecsDe(c);
         const l = origen.mec ? cur.map((x) => (x === origen.mec ? col.mec : x)).filter(Boolean) : col.mec ? [col.mec, ...cur] : cur;
-        patch.mecanicos = l.filter((x, i) => l.indexOf(x) === i); patch.mecanico = patch.mecanicos[0] || null; } if (!(await cabe(c, patch))) { cargar(); return; } guardarRapido(c, patch, `Cita movida a ${fCorta(ini)} ${hm(ini)}${col.mec !== undefined ? " · " + (col.mec || "sin mecánico") : ""}.`); };
+        patch.mecanicos = l.filter((x, i) => l.indexOf(x) === i); patch.mecanico = patch.mecanicos[0] || null; }
+      finConHoras(patch.mecanico !== undefined ? patch.mecanico : mecsDe(c)[0]); if (!(await cabe(c, patch))) { cargar(); return; } guardarRapido(c, patch, `Cita movida a ${fCorta(ini)} ${hm(ini)}${col.mec !== undefined ? " · " + (col.mec || "sin mecánico") : ""}.`); };
     const onEstirar = async (c, m1) => { const ini = new Date(c.inicio); const fin = conMin(ini, m1); const patch = { fin: fin.toISOString() }; if (!(await cabe(c, patch))) { cargar(); return; } guardarRapido(c, patch, `Cita hasta las ${hm(fin)}.`); };
     const onMoverDia = async (id, dia) => { const c = citas.find((x) => x.id === id); if (!c) return; const i = new Date(c.inicio); if (mismo(i, dia)) return; const dur = new Date(c.fin) - i; const ini = conMin(dia, minDe(i));
       const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() }; if (!(await cabe(c, patch))) return; guardarRapido(c, patch, `Cita movida al ${fCorta(ini)}.`); };
@@ -898,6 +912,6 @@
   }
 
   window.AcllarCalendario = Calendario;
-  window.AcllarCalendario.cupo = { mecsDe, horasCita, finParaHoras, cupoRango, comprobarCupo, resumenCupo, keyD, deKey, huecosDe, MEC_CUPO, HUECOS_MEC, HORAS_CORTA, turnosDe, bloquesDe, minTrabajo, txtTurnos, enHorario, conMin, laborable, esAdmin: esAdminCal };
+  window.AcllarCalendario.cupo = { mecsDe, horasCita, finParaHoras, cupoRango, comprobarCupo, comprobarMover, resumenCupo, keyD, deKey, huecosDe, MEC_CUPO, HUECOS_MEC, HORAS_CORTA, turnosDe, bloquesDe, minTrabajo, txtTurnos, enHorario, conMin, laborable, esAdmin: esAdminCal };
   window.AcllarCalendario._test = { aItems, carriles, enHorario, msgRecordatorio, MECANICOS, colorMec, bloquesDe, minTrabajo, turnosDe, horasCita, finParaHoras };
 })();
