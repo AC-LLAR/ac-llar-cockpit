@@ -538,18 +538,18 @@
         : h("li", { key: i, style: { marginLeft: x.sub ? "18px" : 0, listStyle: x.sub ? "circle" : "disc", color: x.sub ? T.inkSoft : T.ink } }, x.t)));
   }
   function Trabajo({ T, c, lineas }) {
-    const items = c.garantia ? aItems(c.garantia.descripcion) : c.caso ? aItems(c.caso.consulta) : [];
+    const items = c.caso ? aItems(c.caso.consulta) : c.garantia ? aItems(c.garantia.descripcion) : [];
     const problemas = (lineas || []).filter((l) => l.tipo === "problema");
     const piezasDe = (p) => (lineas || []).filter((l) => l.tipo === "pieza" && l.problema_id === p.id);
     const notas = aItems(c.notas);
     const [verTexto, setVerTexto] = useState(false);
     if (!items.length && !problemas.length && !notas.length && !c.titulo) return null;
     return h(Box, { T }, h("div", { "data-cal-trabajo": "1" }, h(Lbl, { T }, "Trabajo a realizar"),
-      c.caso && !c.garantia ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginBottom: "6px" } }, lblTipos(c.caso.tipo), c.caso.piezas_previstas ? ` · piezas previstas para el ${U.fFecha ? U.fFecha(c.caso.piezas_previstas) : c.caso.piezas_previstas}` : "") : null,
+      c.caso ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginBottom: "6px" } }, lblTipos(c.caso.tipo) + (c.garantia ? ` + garantía ${c.garantia.numero}` : ""), c.caso.piezas_previstas ? ` · piezas previstas para el ${U.fFecha ? U.fFecha(c.caso.piezas_previstas) : c.caso.piezas_previstas}` : "") : null,
       c.titulo && !items.some((x) => x.t === c.titulo) ? h("div", { style: { fontWeight: 700, fontSize: "13.5px", marginBottom: "6px" } }, c.titulo) : null,
       problemas.length ? h("ol", { "data-cal-problemas": "1", style: { margin: "0 0 4px", paddingLeft: "20px", display: "flex", flexDirection: "column", gap: "6px", fontSize: "13.5px", lineHeight: 1.4 } },
         problemas.map((p) => { const fab = c.garantia && c.garantia.fabricante && c.garantia.fabricante !== "Otro" ? c.garantia.fabricante : "Fabricante";
-          const cob = p.responde ? { nosotros: ["Responde AC·LLAR", "azul"], fabricante: [`Responde ${fab}`, "verde"], empresa: [`Responde ${p.empresa || "otra empresa"}`, "violeta"], no_cubre: ["Taller · se cobra", "rojo"] }[p.responde] : COB[p.cobertura]; const pz = [...(p.referencia || p.cantidad ? [p] : []), ...piezasDe(p)];
+          const cob = p._caso ? (c.garantia ? [`Caso · ${lblTipos(c.caso && c.caso.tipo)}`, "gris"] : null) : p.responde ? { nosotros: ["Responde AC·LLAR", "azul"], fabricante: [`Responde ${fab}`, "verde"], empresa: [`Responde ${p.empresa || "otra empresa"}`, "violeta"], no_cubre: ["Taller · se cobra", "rojo"] }[p.responde] : COB[p.cobertura]; const pz = [...(p.referencia || p.cantidad ? [p] : []), ...piezasDe(p)];
           return h("li", { key: p.id, "data-cal-problema": p.descripcion }, h("span", { style: { fontWeight: 700, textDecoration: p.hecho_at ? "line-through" : "none" } }, p.descripcion), " ",
             p.mecanico ? h("span", { style: { display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 800, color: colorMec(p.mecanico), marginRight: "6px" } }, h("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: colorMec(p.mecanico) } }), p.mecanico) : null,
             p.hecho_at ? h(Chip, { c: "verde" }, `✓ ${(p.hecho_por || []).join(" y ") || "hecho"}`) : null, " ",
@@ -569,9 +569,10 @@
     const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(false); const [hist, setHist] = useState([]); const [lineas, setLineas] = useState([]);
     const c = cita;
     useEffect(() => { let vivo = true;
-      if (c.garantia_id) sb().from("garantia_lineas").select("*").eq("garantia_id", c.garantia_id).eq("anulada", false).order("orden").then(({ data }) => { if (vivo) setLineas(data || []); });
-      else if (c.caso_id) sb().from("caso_trabajos").select("*").eq("caso_id", c.caso_id).eq("anulado", false).order("orden").then(({ data }) => { if (vivo) setLineas((data || []).map((t) => ({ ...t, tipo: "problema" }))); });
-      else setLineas([]);
+      // Una misma cita puede llevar un caso y una garantía del mismo vehículo: se ven los trabajos de los dos
+      Promise.all([c.garantia_id ? sb().from("garantia_lineas").select("*").eq("garantia_id", c.garantia_id).eq("anulada", false).order("orden") : { data: [] },
+        c.caso_id ? sb().from("caso_trabajos").select("*").eq("caso_id", c.caso_id).eq("anulado", false).order("orden") : { data: [] }])
+        .then(([g, k]) => { if (vivo) setLineas([...(g.data || []), ...(k.data || []).map((t) => ({ ...t, tipo: "problema", _caso: true }))]); });
       return () => { vivo = false; }; }, [c.garantia_id, c.caso_id]);
     useEffect(() => { let vivo = true; sb().from("crm_eventos").select("*").eq("detalle->>cita_id", c.id).order("at", { ascending: false }).limit(30).then(({ data }) => { if (vivo) setHist(data || []); }); return () => { vivo = false; }; }, [c.id, c.updated_at]);
     const upd = async (p, txt) => { setTrab(true); setMsg(""); const r = await sb().from("citas").update(p).eq("id", c.id); setTrab(false); if (r.error) { setMsg("No se pudo guardar: " + r.error.message); return false; } setMsg(txt || "Guardado."); onCambiado(); return true; };

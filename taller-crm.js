@@ -1161,18 +1161,67 @@
         : h("button", { "data-crm-posponer": "1", onClick: () => setAbrir(true), style: { ...btn(T, "s"), marginTop: "8px" } }, "Recordármelo el…"));
   }
   // Expediente(s) de la pestaña Garantías ligados a este caso
-  function ExpedientesCaso({ T, caso, onPasar, pasando }) {
-    const [lista, setLista] = useState(null);
-    useEffect(() => { let vivo = true; sb().from("garantias").select("id,numero,estado,fabricante,reclamacion_no,reclamaciones").eq("caso_id", caso.id).order("created_at").then((r) => { if (vivo) setLista(r.data || []); }); return () => { vivo = false; }; }, [caso.id, caso.updated_at]);
+  // Un caso puede pasar entero a Garantías, o separar solo algunas cosas (p. ej. un peritaje con un USB en garantía):
+  // el expediente queda enlazado al caso y comparte su cita (mismo vehículo, mismo cliente, misma visita al taller).
+  async function separarAGarantias(caso, sel) {
+    if (!window.AcllarGarantiasCrear) throw new Error("La pestaña Garantías no está cargada. Recarga la página.");
+    const vs = ((caso.cliente && caso.cliente.vehiculos) || []).map(asVeh);
+    const v = vs.find((x) => vehTxt(x) === caso.vehiculo) || { modelo: caso.vehiculo || "" };
+    const g = await window.AcllarGarantiasCrear({ tipo: "garantia", origen: "cliente", cliente: caso.cliente, vehiculo: { modelo: v.modelo || "", matricula: v.matricula || "", bastidor: v.bastidor || "", bc_ps: v.bc_ps || null },
+      fabricante: fabDeModelo(v.modelo), descripcion: sel.map((x) => "- " + x.t).join("\n"), caso_id: caso.id });
+    const li = await sb().from("garantia_lineas").insert(sel.map((x, i) => ({ garantia_id: g.id, orden: i, tipo: "problema", descripcion: x.t, responde: x.responde || null, mecanico: x.mecanico || null, horas: x.horas ?? null })));
+    if (li.error) throw li.error;
+    const tids = sel.map((x) => x.trabajo_id).filter(Boolean); // lo que ya estaba como trabajo del caso pasa a la garantía (no se pierde: queda quitado)
+    if (tids.length) await sb().from("caso_trabajos").update({ anulado: true }).in("id", tids);
+    // misma cita: las citas pendientes del caso pasan a llevar también la garantía
+    const ci = await sb().from("citas").select("id,inicio").eq("caso_id", caso.id).eq("estado", "programada").is("garantia_id", null).gte("inicio", new Date(Date.now() - 864e5).toISOString()).order("inicio");
+    const cs = ci.data || [];
+    if (cs.length) { await sb().from("citas").update({ garantia_id: g.id }).in("id", cs.map((x) => x.id)); await sb().from("garantias").update({ cita_at: cs[0].inicio }).eq("id", g.id); }
+    const tipo = tiposDe(caso.tipo).filter((t) => t !== "garantia").join(",") || "reparacion";
+    const up = await sb().from("crm_casos").update({ tipo }).eq("id", caso.id).select("*, cliente:crm_clientes(*)").single(); if (up.error) throw up.error;
+    const lista = sel.map((x) => "- " + x.t).join("\n"), cita = cs.length ? ` Comparten la cita del ${fFechaHora(cs[0].inicio)}.` : "";
+    await sb().from("crm_eventos").insert([
+      { tipo: "bitacora", detalle: { clase: "nota" }, caso_id: caso.id, cliente_id: caso.cliente_id, texto: `Separado a Garantías (expediente ${g.numero}):\n${lista}${cita}` },
+      { tipo: "bitacora", detalle: { clase: "nota" }, garantia_id: g.id, caso_id: caso.id, cliente_id: caso.cliente_id, texto: `Separado del caso de taller (${lblTipos(tipo)}):\n${lista}${cita}` }]);
+    return { gid: g.id, caso: up.data };
+  }
+  function ExpedientesCaso({ T, caso, onPasar, pasando, onSaved }) {
+    const [lista, setLista] = useState(null); const [sep, setSep] = useState(null); const [trab, setTrab] = useState(false); const [msg, setMsg] = useState("");
+    useEffect(() => { let vivo = true; sb().from("garantias").select("id,numero,estado,fabricante,reclamacion_no,reclamaciones,descripcion").eq("caso_id", caso.id).order("created_at").then((r) => { if (vivo) setLista(r.data || []); }); return () => { vivo = false; }; }, [caso.id, caso.updated_at]);
     if (lista == null) return null;
     if (!lista.length && !tieneGar(caso.tipo) && caso.estado !== "en_garantias") return null;
+    const entero = caso.estado === "en_garantias";
+    const abrirSep = async () => { setMsg("");
+      const { data } = await sb().from("caso_trabajos").select("*").eq("caso_id", caso.id).eq("anulado", false).order("orden");
+      const base = (data || []).length ? data.map((t) => ({ t: t.descripcion, trabajo_id: t.id, mecanico: t.mecanico, horas: t.horas })) : partirTrabajos(caso.consulta).map((t) => ({ t }));
+      setSep(base.map((x) => ({ ...x, ok: false, responde: "fabricante" }))); };
+    const confirmar = async () => { const sel = sep.filter((x) => x.ok); if (!sel.length) { setMsg("Marca lo que va por garantía."); return; }
+      setTrab(true); setMsg("");
+      try { const r = await separarAGarantias(caso, sel); setSep(null); onSaved && onSaved(r.caso); abrirExpediente(r.gid); }
+      catch (e) { setMsg("No se pudo separar: " + (e.message || e)); }
+      setTrab(false); };
     return h(Box, { T, tone: "violeta" }, h(Lbl, { T }, "Garantía"),
       h("div", { "data-crm-expedientes": "1" },
         lista.length ? h(React.Fragment, null,
-          h("div", { style: { fontSize: "13px", marginBottom: "8px" } }, "Este caso se gestiona en la pestaña Garantías: análisis, tramitación con el fabricante, piezas, cita y reparación."),
-          lista.map((g) => h("button", { key: g.id, onClick: () => abrirExpediente(g.id), style: { ...btn(T, "p"), marginRight: "6px", marginBottom: "6px" } }, `Abrir expediente ${g.numero}${g.fabricante ? " · " + g.fabricante : ""}${numsGestion(g).length ? " · " + numsGestion(g).join(", ") : ""} →`)))
-          : h(React.Fragment, null, h("div", { style: { fontSize: "13px", marginBottom: "8px" } }, "Es un caso de garantía. Pásalo a Garantías para llevar allí su expediente."),
-            h("button", { "data-crm-crear-exp": "1", onClick: onPasar, disabled: pasando, style: { ...btn(T, "p"), width: "100%" } }, pasando ? "Pasando…" : "Pasar a Garantías →"))));
+          h("div", { style: { fontSize: "13px", marginBottom: "8px" } }, entero ? "Este caso se gestiona en la pestaña Garantías: análisis, tramitación con el fabricante, piezas, cita y reparación."
+            : "Parte de este vehículo va por garantía y se lleva en la pestaña Garantías. Mismo cliente, mismo vehículo y la misma cita que este caso."),
+          lista.map((g) => h("div", { key: g.id, style: { marginBottom: "6px" } },
+            h("button", { onClick: () => abrirExpediente(g.id), style: { ...btn(T, "p"), marginRight: "6px" } }, `Abrir expediente ${g.numero}${g.fabricante ? " · " + g.fabricante : ""}${numsGestion(g).length ? " · " + numsGestion(g).join(", ") : ""} →`),
+            !entero && g.descripcion ? h("div", { "data-crm-exp-sep": g.numero, style: { fontSize: "12.5px", color: T.inkSoft, whiteSpace: "pre-wrap", marginTop: "4px" } }, g.descripcion) : null)))
+        : sep ? h("div", { "data-crm-separar": "1", style: { display: "flex", flexDirection: "column", gap: "6px" } },
+            h("div", { style: { fontSize: "13px" } }, "Marca lo que va por garantía. Se abre un expediente en Garantías con eso, enlazado a este caso y en la misma cita; lo demás sigue aquí."),
+            sep.map((x, i) => h("div", { key: i, style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", padding: "6px 8px", borderRadius: "8px", background: x.ok ? T.bg : "transparent" } },
+              h("label", { style: { display: "flex", alignItems: "center", gap: "8px", flex: "1 1 260px", cursor: "pointer", fontSize: "13.5px" } },
+                h("input", { type: "checkbox", "data-crm-sep-item": i, checked: x.ok, onChange: (e) => setSep((xs) => xs.map((y, k) => (k === i ? { ...y, ok: e.target.checked } : y))) }), x.t),
+              x.ok ? h("div", { style: { display: "flex", gap: "4px" } }, [["fabricante", "Responde el fabricante"], ["nosotros", "Responde AC·LLAR"]].map(([k, l]) =>
+                h("button", { key: k, "data-crm-sep-resp": k, onClick: () => setSep((xs) => xs.map((y, j) => (j === i ? { ...y, responde: k } : y))), style: x.responde === k ? btn(T, "p") : btn(T, "s") }, l))) : null)),
+            msg ? h("div", { style: { color: T.danger, fontSize: "13px" } }, msg) : null,
+            h("div", { style: { display: "flex", gap: "8px", justifyContent: "flex-end" } }, h("button", { onClick: () => setSep(null), style: btn(T) }, "Cancelar"),
+              h("button", { "data-crm-sep-ok": "1", disabled: trab, onClick: confirmar, style: btn(T, "p") }, trab ? "Separando…" : "Separar a Garantías →")))
+        : h(React.Fragment, null, h("div", { style: { fontSize: "13px", marginBottom: "8px" } }, "Es un caso de garantía. Pásalo entero a Garantías o, si solo algunas cosas van por garantía, sepáralas (comparten la cita)."),
+            h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+              h("button", { "data-crm-crear-exp": "1", onClick: onPasar, disabled: pasando, style: { ...btn(T, "p"), flex: "1 1 200px" } }, pasando ? "Pasando…" : "Pasar todo a Garantías →"),
+              h("button", { "data-crm-separar-abrir": "1", onClick: abrirSep, style: { ...btn(T, "s"), flex: "1 1 200px" } }, "Separar solo algunas cosas…")))));
   }
   // Oferta hecha a «Clientes Varios» con vehículo genérico → pasarla al cliente real SIN cambiar su número.
   // BC borra las líneas al cambiar el cliente; la función bc-oferta-cliente guarda antes una copia (en la bitácora) y las vuelve a escribir.
@@ -1564,7 +1613,7 @@
                   h("button", { "data-crm-descartar": "1", onClick: () => setCerrando(true), style: { ...btn(T, "s"), color: T.inkSoft } }, "✕ Descartar o cerrar sin completar…"))),
           msg ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: /^No se|no lo aceptó/.test(msg) ? T.danger : T.ok } }, msg) : null),
 
-        h(ExpedientesCaso, { T, caso, onPasar: pasar, pasando }),
+        h(ExpedientesCaso, { T, caso, onPasar: pasar, pasando, onSaved }),
         h(CasoFotos, { T, caso }),
         h(Bitacora, { T, caso_id: caso.id, cliente_id: caso.cliente_id, recargar: caso.updated_at }),
 
