@@ -76,12 +76,16 @@
   // ¿Se puede MOVER (o cambiar de mecánico) una cita ya dada? Única condición: que ningún mecánico pase de sus horas del día
   // (8 h). Mover no añade trabajo, así que no mira el total del día. (Si el mecánico no está o el taller cierra, tampoco.)
   const fH = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
-  function comprobarMover(info, c) {
+  // «orig» es la cita tal como estaba: solo se frena lo que AUMENTA la carga de un mecánico por encima de sus horas.
+  // Mover o acortar sin añadir horas nunca se frena, aunque ese día ya estuviera pasado (p. ej. por una cita forzada).
+  function comprobarMover(info, c, orig) {
     if (!cuentaCupo(c) || !info) return { ok: true };
-    if (info.cerrado) return { ok: false, txt: "Taller cerrado ese día (bloqueo de todo el día)." };
-    for (const m of mecsDe(c).filter((x) => MEC_CUPO.includes(x))) { const pm = info.porMec[m], hm2 = huecosMec(c, m);
-      if (!pm.disponible) return { ok: false, mec: m, txt: `${m} no está ese día (${tipoAus(pm.aus)[1].toLowerCase()}).` };
-      if (pm.usado + hm2 > pm.cap) return { ok: false, mec: m, txt: `${m} pasaría de ${pm.cap} h ese día: ya tiene ${fH(pm.usado)} h y esta cita ocupa ${fH(hm2)} h.` }; }
+    const mismoDia = orig && cuentaCupo(orig) && orig.inicio && keyD(new Date(orig.inicio)) === info.k;
+    const antesDe = (m) => (mismoDia && mecsDe(orig).includes(m) ? huecosMec(orig, m) : 0);
+    if (info.cerrado && !mismoDia) return { ok: false, txt: "Taller cerrado ese día (bloqueo de todo el día)." };
+    for (const m of mecsDe(c).filter((x) => MEC_CUPO.includes(x))) { const pm = info.porMec[m], hm2 = huecosMec(c, m), antes = pm.usado + antesDe(m), despues = pm.usado + hm2;
+      if (!pm.disponible && !antesDe(m)) return { ok: false, mec: m, txt: `${m} no está ese día (${tipoAus(pm.aus)[1].toLowerCase()}).` };
+      if (despues > pm.cap && despues > antes) return { ok: false, mec: m, txt: `${m} pasaría de ${pm.cap} h ese día: ya tiene ${fH(pm.usado)} h y esta cita ocupa ${fH(hm2)} h.` }; }
     return { ok: true };
   }
   // Carga lo necesario para calcular los cupos entre dos días (ambos incluidos)
@@ -417,11 +421,11 @@
     useEffect(() => { let vivo = true; if (!cuenta || !d.fecha) { setCupo(null); setSugDias([]); return; }
       const hasta = keyD(addD(deKey(d.fecha), 28));
       cupoRango(d.fecha, hasta).then((R) => { if (!vivo) return; const info = R.de(d.fecha, inicial.id); setCupo(info);
-        const res = (inicial.id ? comprobarMover : comprobarCupo)(info, citaPrueba); const xs = [];
+        const res = (inicial.id ? comprobarMover : comprobarCupo)(info, citaPrueba, inicial); const xs = [];
         if (!res.ok) for (let i = 1; i <= 28 && xs.length < 5; i++) { const dd = addD(deKey(d.fecha), i); if (dd.getDay() === 0 || dd.getDay() === 6) continue; const k = keyD(dd); const r2 = comprobarCupo(R.de(k, inicial.id), citaPrueba); if (r2.ok || (r2.mecLibres || []).length) xs.push([k, R.de(k, inicial.id)]); }
         setSugDias(xs); });
       return () => { vivo = false; }; }, [d.fecha, mecsD.join(), d.tipo, horasD, cuenta]);
-    const chequeo = cuenta && cupo ? (inicial.id ? comprobarMover : comprobarCupo)(cupo, citaPrueba) : { ok: true }; // una cita ya dada se mueve con la regla de las 8 h
+    const chequeo = cuenta && cupo ? (inicial.id ? comprobarMover : comprobarCupo)(cupo, citaPrueba, inicial) : { ok: true }; // una cita ya dada se mueve con la regla de las 8 h
     // Horas del caso vinculado (si la cita aún no tiene)
     useEffect(() => { if (!inicial.id && !tocado.current && casoSel && Number(casoSel.horas_estimadas) > 0) fijarHoras(casoSel.horas_estimadas, true); }, [casoSel && casoSel.id]);
     // Horas de una garantía: suma de las horas de sus problemas
@@ -434,7 +438,7 @@
       setErr(""); const [a, b] = rango();
       if (!(b > a)) { setErr("La hora de fin tiene que ser posterior a la de inicio."); return; }
       let motivoForzada = null;
-      if (cuenta) { const info = (await cupoRango(d.fecha, d.fecha)).de(d.fecha, inicial.id); const r0 = (inicial.id ? comprobarMover : comprobarCupo)(info, citaPrueba); setCupo(info);
+      if (cuenta) { const info = (await cupoRango(d.fecha, d.fecha)).de(d.fecha, inicial.id); const r0 = (inicial.id ? comprobarMover : comprobarCupo)(info, citaPrueba, inicial); setCupo(info);
         if (!r0.ok) { if (!esAdminCal()) { setErr(r0.txt + " Elige otro mecánico u otro día."); return; }
           if (!forzar || !forzar.motivo.trim()) { setForzar({ motivo: forzar ? forzar.motivo : "" }); setErr(r0.txt + " Para guardarla igualmente, escribe el motivo y pulsa «Forzar igualmente»."); return; }
           motivoForzada = forzar.motivo.trim(); } }
@@ -614,8 +618,11 @@
         h(Box, { T },
           h("div", { "data-cal-det-mec": "1", style: { padding: "4px 0 8px" } }, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "6px" } }, "Mecánicos (pulsa para asignar o quitar; pueden ser varios)"),
             !ro ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, MECANICOS.map(([m, col]) => { const on = mecsDe(c).includes(m);
-                return h("button", { key: m, type: "button", "data-cal-det-mec-btn": m, "aria-pressed": on, disabled: trab, onClick: () => { const l = on ? mecsDe(c).filter((x) => x !== m) : [...mecsDe(c), m];
-                  upd({ mecanicos: l, mecanico: l[0] || null }, l.length ? `Mecánicos: ${l.join(" y ")}.` : "Sin mecánico."); },
+                return h("button", { key: m, type: "button", "data-cal-det-mec-btn": m, "aria-pressed": on, disabled: trab, onClick: async () => { const l = on ? mecsDe(c).filter((x) => x !== m) : [...mecsDe(c), m]; const patch = { mecanicos: l, mecanico: l[0] || null };
+                  if (!on && cuentaCupo(c)) { const k = keyD(new Date(c.inicio)); const r = comprobarMover((await cupoRango(k, k)).de(k, c.id), { ...c, ...patch }, c);
+                    if (!r.ok) { if (!esAdminCal()) { window.alert(r.txt + " No se ha añadido."); return; }
+                      const mot = window.prompt(r.txt + "\n\nPara añadirlo igualmente, escribe el motivo (queda anotado en la cita):", ""); if (!mot || !mot.trim()) return; patch.forzada_motivo = mot.trim(); } }
+                  upd(patch, l.length ? `Mecánicos: ${l.join(" y ")}.` : "Sin mecánico."); },
                   style: { display: "inline-flex", alignItems: "center", gap: "5px", padding: "3px 10px", borderRadius: "999px", cursor: "pointer", fontSize: "12.5px", fontWeight: 700, border: `2px solid ${col}`, background: on ? col : T.surface, color: on ? "#fff" : T.ink } },
                   h("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: on ? "#fff" : col } }), m); }))
               : h("span", { style: { fontWeight: 700 } }, mecsDe(c).join(" y ") || "Sin asignar")),
@@ -819,7 +826,7 @@
     const cabe = async (c, patch) => { const n = { ...c, ...patch }; const k = keyD(new Date(n.inicio));
       n.horas_estimadas = horasCita(n.mecanico || null, new Date(n.inicio), new Date(n.fin), !!n.todo_dia); // las horas siguen al horario
       if (!cuentaCupo(n)) return true;
-      const r = comprobarMover((await cupoRango(k, k)).de(k, c.id), n); if (r.ok) return true; // mover: solo cuenta no pasar de 8 h por mecánico
+      const r = comprobarMover((await cupoRango(k, k)).de(k, c.id), n, c); if (r.ok) return true; // mover: solo cuenta no pasar de 8 h por mecánico
       if (!admin) { window.alert(r.txt + " No se ha movido."); return false; }
       const mot = window.prompt(r.txt + "\n\nPara moverla igualmente, escribe el motivo (queda anotado en la cita):", ""); if (!mot || !mot.trim()) return false; patch.forzada_motivo = mot.trim(); return true; };
     const onMover = async (c, col, m, origen) => { const dur = new Date(c.fin) - new Date(c.inicio); const ini = conMin(col.dia, Math.max(0, m)); const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() };
