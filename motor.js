@@ -2977,6 +2977,68 @@ const inicioOT =
           React.createElement("div", { style: { fontSize: "11.5px", color: T.inkFaint } }, "Se guardan en este ordenador. No funcionan mientras escribes en un campo de texto."),
           React.createElement("button", { onClick: () => { const n = JSON.parse(JSON.stringify(ATAJOS_DEF)); setA(n); setAtajos(n); setErr(""); setOk("Restablecidos."); }, style: { cursor: "pointer", padding: "7px 12px", borderRadius: "9px", border: `1px solid ${T.border}`, background: T.surface, color: T.ink, fontWeight: 700, fontSize: "12.5px", whiteSpace: "nowrap" } }, "Restablecer"))));
   }
+  // ---- Reparar ahora (Alquiler → calendario de taller) ----
+  // Crea una cita de taller solo en el calendario (sin caso ni cliente) para cargar al mecánico con sus horas.
+  // Cuando en el calendario se marca la cita «Realizada», sus daños pasan a REPARADO aquí (lo hace la base de datos).
+  const MEC_REPARAR = ["Ali", "Carlos", "Hugo", "Nicolás"];
+  const descDano = (d) => d.description || [d.zona, d.tipoDano].filter(Boolean).join(" — ") || "Daño";
+  function RepararAhoraDialog({ vehicle, damages, danoId, enTaller, onDone }) {
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const ahora = new Date(); const r15 = new Date(ahora); r15.setSeconds(0, 0); r15.setMinutes(Math.ceil(r15.getMinutes() / 15) * 15);
+    const [sel, setSel] = useState(() => new Set([danoId]));
+    const [mecs, setMecs] = useState([]);
+    const [horas, setHoras] = useState("1");
+    const [fecha, setFecha] = useState(`${r15.getFullYear()}-${pad2(r15.getMonth() + 1)}-${pad2(r15.getDate())}`);
+    const [hora, setHora] = useState(`${pad2(r15.getHours())}:${pad2(r15.getMinutes())}`);
+    const [err, setErr] = useState(""); const [trab, setTrab] = useState(false);
+    const pend = damages.filter((d) => damageRepair(d) !== "REPARADO" && d.state !== "ASUMIDO");
+    const crear = async () => {
+      setErr(""); const C = window.AcllarCalendario && window.AcllarCalendario.cupo; const sb = window.acllarCloud && window.acllarCloud.sb;
+      if (!C || !sb) { setErr("El calendario no está cargado. Recarga la página."); return; }
+      const hs = Number(String(horas).replace(",", ".")); const ds = pend.filter((d) => sel.has(d.id));
+      if (!ds.length) { setErr("Marca al menos un daño."); return; }
+      if (!mecs.length) { setErr("Elige el mecánico."); return; }
+      if (!(hs > 0)) { setErr("Indica las horas de trabajo."); return; }
+      const [y, mo, da] = fecha.split("-").map(Number), [hh, mm] = hora.split(":").map(Number);
+      const ini = new Date(y, mo - 1, da, hh || 0, mm || 0); const a = (hh || 0) * 60 + (mm || 0);
+      let e = C.finParaHoras(mecs[0], a, hs); if (!(e > a)) e = a + Math.round(hs * 60);
+      const fin = new Date(y, mo - 1, da, Math.floor(e / 60), e % 60);
+      const veh = `${vehicle.id}${vehicle.plate ? " · " + vehicle.plate : ""}`;
+      const cita = { tipo: "taller", estado: "programada", todo_dia: false, mecanico: mecs[0], mecanicos: mecs, inicio: ini.toISOString(), fin: fin.toISOString(), horas_estimadas: hs,
+        titulo: `🚐 Alquiler ${vehicle.id} · ${ds.map(descDano).join(" · ")}`.slice(0, 200), vehiculo: veh + (vehicle.model ? " · " + vehicle.model : ""),
+        notas: "Reparación de alquiler:\n" + ds.map((d) => "- " + descDano(d)).join("\n"),
+        alquiler: { vehiculo_id: vehicle.id, matricula: vehicle.plate || null, danos: ds.map((d) => ({ id: d.id, txt: descDano(d) })) } };
+      setTrab(true);
+      try {
+        const k = C.keyD(ini); const R = await C.cupoRango(k, k); const r = C.comprobarCupo(R.de(k), cita);
+        if (!r.ok) { const admin = window.acllarEsAdmin && window.acllarEsAdmin();
+          if (!admin) { setErr(r.txt + " Elige otro mecánico, otra hora o menos horas."); setTrab(false); return; }
+          const mot = window.prompt(r.txt + "\n\nPara crearla igualmente, escribe el motivo (queda anotado en la cita):", ""); if (!mot || !mot.trim()) { setTrab(false); return; } cita.forzada_motivo = mot.trim(); }
+        const { error } = await sb.from("citas").insert(cita); if (error) throw error;
+        onDone(ds.map((d) => d.id));
+      } catch (ex) { setErr("No se pudo crear la cita: " + (ex.message || ex)); setTrab(false); }
+    };
+    const chip = (on) => ({ cursor: "pointer", padding: "6px 12px", borderRadius: "999px", border: `1px solid ${on ? T.accent || "#2A44D6" : T.border}`, background: on ? (T.accent || "#2A44D6") : T.surface, color: on ? "#fff" : T.ink, fontWeight: 700, fontSize: "12.5px", fontFamily: F.body });
+    const inp = { padding: "8px 10px", borderRadius: "10px", border: `1px solid ${T.border}`, background: T.bg, color: T.ink, fontSize: "14px", fontFamily: F.body };
+    return React.createElement("div", { onMouseDown: (ev) => { if (ev.target === ev.currentTarget) onDone(null); }, style: { position: "fixed", inset: 0, zIndex: 9900, background: "rgba(15,27,46,.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" } },
+      React.createElement("div", { role: "dialog", "aria-label": "Reparar ahora", "data-reparar-ahora": vehicle.id, style: { width: "100%", maxWidth: "520px", maxHeight: "90vh", overflowY: "auto", background: T.surface, border: `1px solid ${T.border}`, borderRadius: "16px", boxShadow: "0 20px 50px rgba(15,27,46,.3)", padding: "20px", display: "flex", flexDirection: "column", gap: "12px" } },
+        React.createElement("div", null, React.createElement("div", { style: { fontFamily: F.display, fontSize: "17px", fontWeight: 700 } }, `🔧 Reparar ahora · ${vehicle.id}${vehicle.plate ? " · " + vehicle.plate : ""}`),
+          React.createElement("div", { style: { fontSize: "12.5px", color: T.inkSoft, marginTop: "3px" } }, "Se crea una cita en el calendario de taller (sin caso) que carga al mecánico con estas horas. Al marcarla «Realizada» en el calendario, los daños quedan REPARADOS aquí.")),
+        React.createElement("div", null, React.createElement("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Daños que se reparan"),
+          pend.map((d) => { const ya = enTaller && enTaller[d.id]; return React.createElement("label", { key: d.id, style: { display: "flex", gap: "8px", alignItems: "center", padding: "4px 0", fontSize: "13.5px", opacity: ya ? 0.55 : 1, cursor: ya ? "default" : "pointer" } },
+            React.createElement("input", { type: "checkbox", "data-reparar-dano": d.id, disabled: !!ya, checked: sel.has(d.id), onChange: (ev) => setSel((x) => { const n = new Set(x); if (ev.target.checked) n.add(d.id); else n.delete(d.id); return n; }) }),
+            descDano(d), ya ? React.createElement("span", { style: { fontSize: "11.5px", color: T.inkSoft } }, " · ya en taller") : null); })),
+        React.createElement("div", null, React.createElement("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Mecánico"),
+          React.createElement("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, MEC_REPARAR.map((m) => React.createElement("button", { key: m, type: "button", "data-reparar-mec": m, onClick: () => setMecs((x) => (x.includes(m) ? x.filter((y) => y !== m) : [...x, m])), style: chip(mecs.includes(m)) }, m)))),
+        React.createElement("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "flex-end" } },
+          React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Horas de trabajo", React.createElement("input", { type: "number", min: 0.25, step: 0.25, "aria-label": "Horas de trabajo", value: horas, onChange: (ev) => setHoras(ev.target.value), style: { ...inp, width: "90px" } })),
+          React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Día", React.createElement("input", { type: "date", "aria-label": "Día", value: fecha, onChange: (ev) => setFecha(ev.target.value), style: inp })),
+          React.createElement("label", { style: { display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Empieza", React.createElement("input", { type: "time", step: 900, "aria-label": "Empieza", value: hora, onChange: (ev) => setHora(ev.target.value), style: inp }))),
+        err ? React.createElement("div", { "data-reparar-err": "1", style: { color: T.danger, fontSize: "13px", fontWeight: 600 } }, err) : null,
+        React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: "8px" } },
+          React.createElement("button", { onClick: () => onDone(null), style: { cursor: "pointer", padding: "8px 14px", borderRadius: "10px", border: `1px solid ${T.border}`, background: T.surface, color: T.ink, fontWeight: 700, fontSize: "13px", fontFamily: F.body } }, "Cancelar"),
+          React.createElement("button", { "data-reparar-ok": "1", disabled: trab, onClick: crear, style: { cursor: trab ? "wait" : "pointer", padding: "8px 14px", borderRadius: "10px", border: `1px solid ${T.ok}`, background: T.ok, color: "#fff", fontWeight: 700, fontSize: "13px", fontFamily: F.body } }, trab ? "Creando…" : "Crear cita en el calendario"))));
+  }
   function MecanicoDialog({ damage, onDone }) {
     const [m, setM] = React.useState(damage && damage.mecanico || "");
     const at = getAtajos();
@@ -3789,6 +3851,16 @@ Los da\xF1os no se eliminan ni se marcan como reparados \u2014 quedan registrado
     const [ordenDanos, setOrdenDanos] = useState(() => { try { return localStorage.getItem("acllar_orden_danos") || "gravedad"; } catch (e) { return "gravedad"; } });
     const cambiarOrden = (o) => { setOrdenDanos(o); try { localStorage.setItem("acllar_orden_danos", o); } catch (e) {} };
     const [activoId, setActivoId] = useState(null);
+    // Reparaciones en el calendario de taller (citas abiertas con estos daños)
+    const [enTaller, setEnTaller] = useState({}); const [reparar, setReparar] = useState(null);
+    const cargarTaller = React.useCallback(async () => { const sb = window.acllarCloud && window.acllarCloud.sb; if (!sb) return;
+      try { const { data } = await sb.from("citas").select("id,inicio,fin,mecanicos,mecanico,alquiler").eq("estado", "programada").eq("alquiler->>vehiculo_id", vehicle.id);
+        const hm = (x) => { const d = new Date(x); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+        const m = {}; (data || []).forEach((c) => { const d = new Date(c.inicio), hoy = new Date(); const dia = d.toDateString() === hoy.toDateString() ? "hoy" : d.getDate() + "/" + (d.getMonth() + 1);
+          const t = `${dia} ${hm(c.inicio)}–${hm(c.fin)} · ${(c.mecanicos && c.mecanicos.length ? c.mecanicos : [c.mecanico]).filter(Boolean).join(" y ")}`;
+          ((c.alquiler && c.alquiler.danos) || []).forEach((x) => { m[x.id] = t; }); });
+        setEnTaller(m); } catch (e) {} }, [vehicle.id]);
+    React.useEffect(() => { cargarTaller(); const t = setInterval(cargarTaller, 60000); return () => clearInterval(t); }, [cargarTaller]);
     const sal704 = proximaSalida704(vehicle);
     const dias704 = sal704 ? daysBetween(todayKey(), String(sal704.salida).slice(0, 10)) : null;
     React.useEffect(() => {
@@ -4127,9 +4199,12 @@ Los da\xF1os no se eliminan ni se marcan como reparados \u2014 quedan registrado
         onChangeRepair: (r) => onChangeDamageRepair(d.id, r),
         onDelete: () => onDeleteDamage(d.id),
         onMarkRepaired: () => onMarkRepaired(d.id),
+        onRepararAhora: () => setReparar(d.id),
+        enTaller: enTaller[d.id] || null,
         onChangeMecanico: onChangeMecanico ? () => onChangeMecanico(d.id) : null
       }
-    ))))), /* @__PURE__ */ React.createElement(
+    ))))), reparar && React.createElement(RepararAhoraDialog, { vehicle, damages, danoId: reparar, enTaller, onDone: (ids) => { setReparar(null);
+      if (ids) { ids.forEach((id) => { const d = damages.find((x) => x.id === id); if (d && damageRepair(d) === "DETECTADO") onChangeDamageRepair(id, "EN_REPARACION"); }); cargarTaller(); } } }), /* @__PURE__ */ React.createElement(
       RepairOrderModal,
       {
         open: repairOrderOpen,
@@ -4178,7 +4253,7 @@ Los da\xF1os no se eliminan ni se marcan como reparados \u2014 quedan registrado
     fontWeight: 600,
     fontFamily: mono ? F.mono : F.body
   } }, value));
-  const DamageRow = ({ damage, onEdit, onChangeState, onChangeCargo, onChangeRepair, onDelete, onMarkRepaired, onChangeMecanico }) => {
+  const DamageRow = ({ damage, onEdit, onChangeState, onChangeCargo, onChangeRepair, onDelete, onMarkRepaired, onChangeMecanico, onRepararAhora, enTaller }) => {
     const sm = DAMAGE_STATES[damage.state] || DAMAGE_STATES.DETECTADO;
     const grav = damage.gravedad ? GRAVEDAD_THEME[damage.gravedad] : null;
     const isResolved = damageRepair(damage) === "REPARADO";
@@ -4320,40 +4395,9 @@ Los da\xF1os no se eliminan ni se marcan como reparados \u2014 quedan registrado
         },
         Object.keys(REPAIR_STATES).map((k) => /* @__PURE__ */ React.createElement("option", { key: k, value: k }, REPAIR_STATES[k].label))
       );
-    })()), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: "2px", alignItems: "center" } }, damageRepair(damage) === "REPARADO" && onChangeMecanico && React.createElement("button", { onClick: onChangeMecanico, title: damage.mecanico ? "Reparado por " + damage.mecanico + " · clic para cambiar" : "Asignar el mecánico que lo reparó", style: { background: T.surface, color: damage.mecanico ? T.ok : T.inkSoft, border: `1px ${damage.mecanico ? "solid" : "dashed"} ${T.border}`, padding: "4px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, cursor: "pointer", fontFamily: F.body, whiteSpace: "nowrap" } }, damage.mecanico ? "🔧 " + damage.mecanico : "🔧 Asignar mecánico"), !isResolved && /* @__PURE__ */ React.createElement(
-      "button",
-      {
-        onClick: onMarkRepaired,
-        title: "Marcar reparado",
-        style: {
-          background: T.surface,
-          color: T.ok,
-          border: `1px solid #B8DBC0`,
-          padding: "5px 9px",
-          borderRadius: "10px",
-          fontSize: "11px",
-          fontWeight: 700,
-          cursor: "pointer",
-          fontFamily: F.body,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "4px",
-          letterSpacing: "0.01em",
-          transition: "all 120ms",
-          marginRight: "4px"
-        },
-        onMouseEnter: (e) => {
-          e.currentTarget.style.background = "#D7EFDA";
-          e.currentTarget.style.borderColor = T.ok;
-        },
-        onMouseLeave: (e) => {
-          e.currentTarget.style.background = T.surface;
-          e.currentTarget.style.borderColor = "#B8DBC0";
-        }
-      },
-      /* @__PURE__ */ React.createElement(CheckCircle, { size: 12 }),
-      "Reparado"
-    ), /* @__PURE__ */ React.createElement(IconButton, { icon: Edit2, onClick: onEdit, label: "Editar" }), /* @__PURE__ */ React.createElement(IconButton, { icon: Trash2, onClick: onDelete, label: "Eliminar" })));
+    })()), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: "2px", alignItems: "center" } }, damageRepair(damage) === "REPARADO" && onChangeMecanico && React.createElement("button", { onClick: onChangeMecanico, title: damage.mecanico ? "Reparado por " + damage.mecanico + " · clic para cambiar" : "Asignar el mecánico que lo reparó", style: { background: T.surface, color: damage.mecanico ? T.ok : T.inkSoft, border: `1px ${damage.mecanico ? "solid" : "dashed"} ${T.border}`, padding: "4px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, cursor: "pointer", fontFamily: F.body, whiteSpace: "nowrap" } }, damage.mecanico ? "🔧 " + damage.mecanico : "🔧 Asignar mecánico"), !isResolved && (enTaller ? React.createElement("span", { "data-en-taller": damage.id, title: "Se marca reparado al dar la cita por realizada en el calendario", style: { background: "#F2E9FB", color: "#6D28D9", border: "1px solid #D8C7F5", padding: "4px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap", marginRight: "4px" } }, "🔧 En taller · " + enTaller)
+      : React.createElement("button", { onClick: onRepararAhora || onMarkRepaired, "data-reparar-ahora-btn": damage.id, title: "Crear una cita de taller para repararlo (carga las horas al mecánico)", style: { background: T.surface, color: "#6D28D9", border: "1px solid #D8C7F5", padding: "5px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, cursor: "pointer", fontFamily: F.body, display: "inline-flex", alignItems: "center", gap: "4px", marginRight: "4px", whiteSpace: "nowrap" } },
+        React.createElement(Wrench, { size: 12 }), "Reparar ahora")), /* @__PURE__ */ React.createElement(IconButton, { icon: Edit2, onClick: onEdit, label: "Editar" }), /* @__PURE__ */ React.createElement(IconButton, { icon: Trash2, onClick: onDelete, label: "Eliminar" })));
   };
   const IconButton = ({ icon: Icon, onClick, label }) => {
     const [hover, setHover] = useState(false);

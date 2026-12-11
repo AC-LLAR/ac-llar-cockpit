@@ -23,6 +23,9 @@
   const capaC = (k) => CAPAS.find((x) => x[0] === k) || CAPAS[0];
   const SEDES_BASE = ["Valencia", "Onil", "Castellón", "Alicante"];
   const vehRes = (r) => r.codigo || r.matricula || "sin vehículo";
+  // Alquiler se entera enseguida de los daños reparados desde el calendario (si no, los ve en el siguiente repaso, ≤ 1 min)
+  const avisarAlquiler = () => { try { if (window.acllarCloud && window.acllarCloud.sincronizar) setTimeout(() => window.acllarCloud.sincronizar(), 500); } catch (e) {} try { const ch = sb().channel("cockpit-sync"); const env = () => ch.send({ type: "broadcast", event: "kv", payload: { key: "ac-cockpit-data-v1", by: "calendario" } });
+    if (ch.state === "joined") env(); else ch.subscribe((st) => { if (st === "SUBSCRIBED") env(); }); } catch (e) {} };
   // ---------- Cupos del taller (horas por mecánico y día) ----------
   // Cada mecánico tiene sus horas de trabajo del día (8 h: Carlos 6–14; Ali y Hugo 8–14 y 15–17). Cada cita ocupa sus horas
   // de trabajo, en horas enteras hacia arriba y como mínimo 1 h (1,5 h ocupa 2 h). Cita sin estimar = 1 h.
@@ -633,6 +636,8 @@
           linea("Vehículo", vehCita(c) + (c.vehiculo && asVeh(c.vehiculo).bastidor ? " · bastidor " + asVeh(c.vehiculo).bastidor : "")),
           c.caso && !ro ? linea("Caso", link(`${lblTipos(c.caso.tipo)} · ${U.est ? U.est(c.caso.estado).l : c.caso.estado} →`, () => irA("clientes", { acllar_crm_abrir_caso: c.caso.id }), "caso")) : null,
           c.garantia && !ro ? linea("Garantía", link(`${c.garantia.numero} →`, () => irA("garantias", { acllar_garantia_abrir: c.garantia.id }), "garantia")) : null,
+          c.alquiler ? linea("Reparación de alquiler", h("span", { "data-cal-alquiler": c.alquiler.vehiculo_id }, h("b", null, c.alquiler.vehiculo_id), ((c.alquiler.danos || []).length ? " · " + c.alquiler.danos.map((x) => x.txt).join(" · ") : ""),
+            h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "2px" } }, c.estado === "realizada" ? "Hecha: los daños constan como reparados en Alquiler." : "Al marcarla «Realizada», estos daños quedan reparados en Alquiler (con el mecánico de la cita)."))) : null,
           c.montaje_id && !ro ? linea(/VO-\d/.test(c.titulo || "") ? "Vehículo de ocasión" : "Vehículo nuevo", link("Abrir expediente →", () => irA(/VO-\d/.test(c.titulo || "") ? "ocasion" : "montajes", { acllar_montaje_abrir: c.montaje_id }), "montaje")) : null,
           null),
         c.cliente && c.estado === "programada" && !ro ? h(Box, { T }, h(Lbl, { T }, "Recordar la cita al cliente"),
@@ -641,7 +646,8 @@
           h("button", { "data-cal-editar": "1", onClick: onEditar, style: btn(T, "p") }, "✎ Cambiar"),
           h("button", { "data-cal-duplicar": "1", onClick: onDuplicar, style: btn(T, "s") }, "⧉ Duplicar"),
           c.estado === "programada" ? h(React.Fragment, null,
-            h("button", { "data-cal-estado": "realizada", disabled: trab, onClick: () => upd({ estado: "realizada" }, "Marcada como realizada."), style: btn(T, "s") }, "✓ Realizada"),
+            h("button", { "data-cal-estado": "realizada", disabled: trab, onClick: async () => { const ok = await upd({ estado: "realizada" }, c.alquiler ? "Hecha: daños reparados en Alquiler." : "Marcada como realizada.");
+                if (ok && c.alquiler) avisarAlquiler(); }, style: btn(T, "s") }, c.alquiler ? "✓ Realizada (daños reparados)" : "✓ Realizada"),
             h("button", { "data-cal-estado": "no_presentado", disabled: trab, onClick: () => upd({ estado: "no_presentado" }, "Anotado: no se presentó."), style: btn(T, "s") }, "✗ No se presentó"),
             h("button", { "data-cal-estado": "anulada", disabled: trab, onClick: () => { if (window.confirm("¿Anular esta cita? No se borra: queda anulada en el historial.")) upd({ estado: "anulada" }, "Cita anulada."); }, style: { ...btn(T, "s"), color: T.danger } }, "Anular"))
             : h("button", { "data-cal-estado": "programada", disabled: trab, onClick: () => upd({ estado: "programada" }, "Cita reactivada."), style: btn(T, "s") }, "↺ Volver a programada")),
