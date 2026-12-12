@@ -720,7 +720,8 @@
     const resHuecos = Math.round(resH * 100) / 100, necHuecos = total || null; // en horas
     const ultima = vivas.length ? C.keyD(new Date(vivas[vivas.length - 1].inicio)) : null;
     // Ya montado (comprobaciones, limpieza, listo o entregado): las horas quedan como referencia de lo que llevó; no se reservan huecos
-    const montado = !["senado", "pagado", "en_montaje"].includes(m.estado);
+    const montado = !["senado", "pagado", "en_montaje"].includes(m.estado) && !(esVO(m) && m.estado === "preparacion"); // una VO en preparación también se trabaja en bloques
+    const hechas = (citas || []).filter((c) => c.estado === "realizada"), horasHechas = Math.round(hechas.reduce((t, c) => t + (Number(c.horas_estimadas) || 0), 0) * 100) / 100;
     const tarde = !montado && ultima && m.fecha_entrega && ultima >= m.fecha_entrega;
     const guardarHoras = async () => { const x = horas === "" ? null : num(horas); if (horas !== "" && (x == null || x < 0)) { setMsg("Horas no válidas."); return; }
       const { error } = await sb().from("montajes").update({ horas_montaje: x }).eq("id", m.id); if (error) { setMsg("No se pudo guardar: " + error.message); return; } setMsg("Horas guardadas."); onChanged && onChanged(); };
@@ -750,7 +751,8 @@
         forzada_motivo: forzado === "cupo" ? motivo.trim() : null });
       setTrab(false);
       if (error) { setAviso({ txt: "No se pudo reservar: " + error.message }); return; }
-      setF(null); setAviso(null); setMotivo(""); setMsg("Bloque reservado en el calendario."); await cargar(); onChanged && onChanged();
+      if (m.estado === "pagado") { await sb().from("montajes").update({ estado: "en_montaje" }).eq("id", m.id); await anotar(m, `Montaje empezado: bloque de trabajo de ${f.mecanico}.`); } // ya se está montando
+      setF(null); setAviso(null); setMotivo(""); setMsg("Bloque de trabajo guardado en el calendario."); await cargar(); onChanged && onChanged();
     };
     const faltaH = total ? Math.max(0, Math.round((total - resH) * 100) / 100) : 0;
     const proponer = async () => { setMsg(""); setF(null);
@@ -788,6 +790,7 @@
           `Reservado: ${fmtH(resH)} de ${fmtH(total)}`) : h("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Cada mecánico tiene 8 h de trabajo al día.")),
       !montado && total && resHuecos < necHuecos ? h("div", { style: { fontSize: "12.5px", color: T.warn, marginBottom: "6px" } }, `Faltan ${fmtH(necHuecos - resHuecos)} por reservar${m.fecha_entrega ? ` antes de la entrega (${fFecha(m.fecha_entrega)})` : ""}.`) : null,
       tarde ? h("div", { "data-vn-plan-tarde": "1", style: { fontSize: "12.5px", color: T.danger, marginBottom: "6px" } }, `⚠ Hay bloques el día de la entrega comprometida (${fFecha(m.fecha_entrega)}) o después.`) : null,
+      hechas.length ? h("div", { "data-vn-horas-hechas": String(horasHechas), style: { fontSize: "13px", fontWeight: 700, marginBottom: "4px" } }, `Horas trabajadas: ${fmtH(horasHechas)}${total ? ` de ${fmtH(total)} estimadas` : ""} · ${hechas.length} bloque${hechas.length > 1 ? "s" : ""} hecho${hechas.length > 1 ? "s" : ""}`) : null,
       citas && citas.length ? h("div", null, citas.map(lin)) : citas && !montado ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Todavía no hay horas reservadas en el calendario.") : null,
       f ? h("div", { "data-vn-plan-form": "1", style: { marginTop: "10px", background: T.bg, borderRadius: "10px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" } },
@@ -825,7 +828,7 @@
               h("button", { onClick: () => setProp(null), style: btn(T) }, "Cancelar")))
         : montado ? null : h("div", { style: { display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" } },
             total && faltaH > 0 ? h("button", { "data-vn-proponer": "1", disabled: trab, onClick: proponer, style: btn(T, "p") }, trab ? "Calculando…" : `Proponer reparto (${fmtH(faltaH)})`) : null,
-            h("button", { "data-vn-plan-nuevo": "1", onClick: () => { setProp(null); nuevo(); }, style: btn(T, "s") }, "+ Reservar hueco a mano")),
+            h("button", { "data-vn-plan-nuevo": "1", onClick: () => { setProp(null); nuevo(); }, style: btn(T, "s") }, "+ Asignar bloque de trabajo")),
       msg ? h("div", { style: { marginTop: "6px", fontSize: "12.5px", color: /^No se|no válidas|Pon antes|parado|Error/.test(msg) ? T.danger : T.ok } }, msg) : null));
   }
 
