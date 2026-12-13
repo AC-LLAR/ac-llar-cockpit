@@ -368,17 +368,29 @@
   const POR_MONTAR_B = ["senado", "pagado", "en_montaje", "preparacion"];
   const tituloBloque = (t) => t.kind === "alquiler" ? `🚐 Alquiler ${t.vehiculo_id}${t.danos && t.danos.length ? " · " + t.danos.map((x) => x.txt).join(" · ") : ""}`.slice(0, 200)
     : `${t.vo ? "🧰 Preparación" : "🔧 Montaje"} ${t.numero}${t.modelo ? " · " + t.modelo : ""}`;
+  // Prioridad de cada trabajo (la pones tú): manda en las sugerencias de bloques
+  const PRIORIDADES = [["urgente", "Urgente", "#DC2626"], ["alta", "Alta", "#E98300"], ["normal", "Normal", "#64748B"], ["baja", "Baja", "#A3ACB3"]];
+  const prioRango = (p) => Math.max(0, PRIORIDADES.findIndex((x) => x[0] === (p || "normal")));
+  const prioDe = (p) => PRIORIDADES.find((x) => x[0] === (p || "normal")) || PRIORIDADES[2];
+  // Orden de sugerencia: prioridad → la fecha que aprieta (salida de alquiler / entrega del VN) → alquiler, VN, VO
+  const ordenarTrabajos = (xs) => [...xs].sort((a, b) => prioRango(a.prioridad) - prioRango(b.prioridad)
+    || (a.aprieta || "9999").localeCompare(b.aprieta || "9999") || ((a.kind === "alquiler" ? 0 : a.vo ? 2 : 1) - (b.kind === "alquiler" ? 0 : b.vo ? 2 : 1)));
   async function trabajosAbiertos() {
-    const [mo, da, ve] = await Promise.all([
-      sb().from("montajes").select("id,numero,tipo,estado,vehiculo,horas_montaje,mecanico").eq("archivado", false).in("estado", POR_MONTAR_B).order("numero"),
+    const [mo, da, ve, pr] = await Promise.all([
+      sb().from("montajes").select("id,numero,tipo,estado,vehiculo,horas_montaje,mecanico,fecha_entrega").eq("archivado", false).in("estado", POR_MONTAR_B).order("numero"),
       sb().from("cockpit_items").select("id, veh:data->>vehicleId, des:data->>description, zona:data->>zona, tip:data->>tipoDano, st:data->>state, rep:data->>repair, hist:data->>historicalBaseline").eq("doc", "ac-cockpit-data-v1").eq("col", "damages").eq("deleted", false).not("data->>state", "in", "(REPARADO,ASUMIDO)"),
-      sb().from("cockpit_items").select("id, plate:data->>plate, model:data->>model").eq("doc", "ac-cockpit-data-v1").eq("col", "vehicles").eq("deleted", false)]);
+      sb().from("cockpit_items").select("id, plate:data->>plate, model:data->>model, reservas:data->reservas, prox:data->>nextRentalDate").eq("doc", "ac-cockpit-data-v1").eq("col", "vehicles").eq("deleted", false),
+      sb().from("taller_prioridades").select("clave,prioridad")]);
+    const prio = Object.fromEntries((pr.data || []).map((x) => [x.clave, x.prioridad])), hoyK = keyD(new Date());
+    const salidaDe = (v) => { let best = null; ((v && v.reservas) || []).forEach((r) => { const x = r && r.salida ? String(r.salida).slice(0, 10) : ""; if (x && x >= hoyK && (!best || x < best)) best = x; }); return best || (v && v.prox ? String(v.prox).slice(0, 10) : null); };
     const veh = Object.fromEntries((ve.data || []).map((v) => [v.id.replace(/^i:/, ""), v]));
     const porVeh = {}; (da.data || []).forEach((d) => { if (d.rep === "REPARADO" || d.hist === "true" || !d.veh) return; (porVeh[d.veh] = porVeh[d.veh] || []).push({ id: d.id.replace(/^i:/, ""), txt: d.des || [d.zona, d.tip].filter(Boolean).join(" — ") || "Daño" }); });
     const out = (mo.data || []).map((m) => { const v = m.vehiculo || {}; const vo = m.tipo === "ocasion";
       return { key: "m:" + m.id, kind: "montaje", id: m.id, vo, numero: m.numero, estado: m.estado, modelo: v.modelo || "", matricula: v.matricula || "", horas: m.horas_montaje, mecanico: m.mecanico, vehiculo: v,
+        prioridad: prio["m:" + m.id] || "normal", aprieta: m.fecha_entrega ? String(m.fecha_entrega).slice(0, 10) : null,
         lbl: `${m.numero}${v.modelo ? " · " + v.modelo : ""}${v.matricula ? " · " + v.matricula : ""}` }; });
     Object.keys(porVeh).sort().forEach((id) => { const v = veh[id] || {}; out.push({ key: "a:" + id, kind: "alquiler", vehiculo_id: id, matricula: v.plate || null, modelo: v.model || "", danosTodos: porVeh[id],
+      prioridad: prio["a:" + id] || "normal", aprieta: salidaDe(v),
       lbl: `${id}${v.plate ? " · " + v.plate : ""} · ${porVeh[id].length} daño${porVeh[id].length > 1 ? "s" : ""} pendiente${porVeh[id].length > 1 ? "s" : ""}` }); });
     return out;
   }
@@ -432,7 +444,7 @@
         await sb().from("crm_eventos").insert({ tipo: "bitacora", montaje_id: t.id, detalle: { clase: "nota" }, texto: `Montaje empezado: bloque de trabajo de ${mecs.join(" y ")} el ${fCorta(ini)}.` }).then(() => {}, () => {}); }
       setTrab(false); onSaved(data);
     };
-    const grupo = (titulo, xs) => xs.length ? h("optgroup", { label: titulo }, xs.map((x) => h("option", { key: x.key, value: x.key }, x.lbl))) : null;
+    const grupo = (titulo, xs) => xs.length ? h("optgroup", { label: titulo }, ordenarTrabajos(xs).map((x) => h("option", { key: x.key, value: x.key }, (x.prioridad && x.prioridad !== "normal" ? `[${prioDe(x.prioridad)[1]}] ` : "") + x.lbl))) : null;
     return h("div", { role: "dialog", "aria-label": "Bloque de trabajo", "data-cal-bloque": "1", style: { position: "fixed", inset: 0, zIndex: 1260, display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "30px 12px" } },
       h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
       h("div", { style: { position: "relative", width: "min(600px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, padding: "22px", display: "flex", flexDirection: "column", gap: "12px", fontFamily: F.body, color: T.ink } },
@@ -460,6 +472,39 @@
         err ? h("div", { "data-cal-bloque-err": "1", style: { color: T.danger, fontSize: "13px", fontWeight: 600 } }, err) : null,
         h("div", { style: { display: "flex", justifyContent: "flex-end", gap: "8px" } }, h("button", { onClick: onClose, style: btn(T) }, "Cancelar"),
           h("button", { "data-cal-bloque-ok": "1", disabled: trab || !t, onClick: () => guardar(), style: btn(T, "p") }, trab ? "Guardando…" : "Guardar bloque"))));
+  }
+  function Prioridades({ T, F, onClose }) {
+    const [lista, setLista] = useState(null); const [msg, setMsg] = useState(""); const [filtro, setFiltro] = useState("todos");
+    const cargarP = () => trabajosAbiertos().then((l) => setLista(ordenarTrabajos(l))).catch((e) => { setLista([]); setMsg("No se pudo cargar: " + (e.message || e)); });
+    useEffect(() => { cargarP(); }, []);
+    const poner = async (t, p) => { setMsg(""); const { error } = await sb().from("taller_prioridades").upsert({ clave: t.key, prioridad: p, updated_at: new Date().toISOString() });
+      if (error) { setMsg("No se pudo guardar: " + error.message); return; } setLista((xs) => ordenarTrabajos(xs.map((x) => (x.key === t.key ? { ...x, prioridad: p } : x)))); };
+    const grupos = [["todos", "Todos"], ["alquiler", "Alquiler"], ["vn", "Vehículos nuevos"], ["vo", "Ocasión"]];
+    const ver = (lista || []).filter((x) => filtro === "todos" || (filtro === "alquiler" ? x.kind === "alquiler" : filtro === "vo" ? x.vo : x.kind === "montaje" && !x.vo));
+    const fc = (k) => { if (!k) return ""; const [y, m, d] = k.split("-"); return `${d}/${m}`; };
+    return h("div", { role: "dialog", "aria-label": "Prioridades del taller", "data-cal-prioridades": "1", style: { position: "fixed", inset: 0, zIndex: 1260, display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "30px 12px" } },
+      h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
+      h("div", { style: { position: "relative", width: "min(760px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, padding: "22px", display: "flex", flexDirection: "column", gap: "10px", fontFamily: F.body, color: T.ink } },
+        h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("div", { style: { fontFamily: F.display, fontSize: "21px", fontWeight: 800 } }, "Prioridades del taller"),
+          h("button", { onClick: onClose, "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×")),
+        h("div", { style: { fontSize: "13px", color: T.inkSoft } }, "Las sugerencias de bloques de trabajo siguen este orden: prioridad y, a igual prioridad, la fecha que aprieta (próxima salida de alquiler o entrega del vehículo nuevo)."),
+        h(Seg, { T, opts: grupos, value: filtro, onChange: setFiltro }),
+        msg ? h("div", { style: { color: T.danger, fontSize: "13px" } }, msg) : null,
+        lista == null ? h("div", { style: { color: T.inkSoft } }, "Cargando…") : !ver.length ? h("div", { style: { color: T.inkSoft } }, "No hay trabajos abiertos.")
+        : ver.map((t) => h("div", { key: t.key, "data-cal-prio-fila": t.key, style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", padding: "8px 0", borderTop: `1px solid ${T.border}` } },
+            h("div", { style: { flex: "1 1 260px", minWidth: 0 } }, h("div", { style: { fontWeight: 700, fontSize: "14px" } }, `${t.kind === "alquiler" ? "🚐" : t.vo ? "🧰" : "🔧"} ${t.lbl}`),
+              h("div", { style: { fontSize: "12px", color: T.inkSoft } }, t.kind === "alquiler" ? `Alquiler${t.aprieta ? " · próxima salida " + fc(t.aprieta) : ""}` : `${t.vo ? "Ocasión" : "Vehículo nuevo"}${t.aprieta ? " · entrega " + fc(t.aprieta) : ""}${t.horas ? " · " + String(t.horas).replace(".", ",") + " h estimadas" : ""}`)),
+            h("div", { style: { display: "flex", gap: "4px" } }, PRIORIDADES.map(([k, l, col]) => h("button", { key: k, "data-cal-prio": k, onClick: () => poner(t, k),
+              style: { cursor: "pointer", padding: "5px 10px", borderRadius: "999px", fontSize: "12px", fontWeight: 700, fontFamily: F.body, border: `1px solid ${(t.prioridad || "normal") === k ? col : T.border}`, background: (t.prioridad || "normal") === k ? col : T.surface, color: (t.prioridad || "normal") === k ? "#fff" : T.inkSoft } }, l)))))));
+  }
+  // Sugerencias para llenar la jornada: a cada mecánico con horas libres, el trabajo más prioritario (sin repetir si hay donde elegir)
+  function sugerir(info, trabajos) {
+    if (!info || info.cerrado || !trabajos || !trabajos.length) return [];
+    const orden = ordenarTrabajos(trabajos), usados = new Set(), out = [];
+    MEC_CUPO.forEach((m) => { const pm = info.porMec[m]; if (!pm || !pm.disponible) return; const libre = pm.cap - pm.usado; if (libre < 1) return;
+      const t = orden.find((x) => !usados.has(x.key) && x.kind === "montaje" && x.mecanico === m) || orden.find((x) => !usados.has(x.key)) || orden[0];
+      usados.add(t.key); out.push({ mec: m, libre, t }); });
+    return out;
   }
   const aMinB = (s0) => { const [x, y] = String(s0 || "0:0").split(":").map(Number); return (x || 0) * 60 + (y || 0); };
   function Editor({ T, F, inicial, onClose, onSaved, onBloque }) {
@@ -826,7 +871,10 @@
     useEffect(() => { lsSet("acllar_cal_capas", JSON.stringify(capas)); }, [capas]);
     useEffect(() => { lsSet("acllar_cal_sedes_ocultas", JSON.stringify([...sedesOff])); }, [sedesOff]);
     const [q, setQ] = useState(""); const [busq, setBusq] = useState(null);
-    const [editor, setEditor] = useState(null); const [bloque, setBloque] = useState(null); const [abierta, setAbierta] = useState(null); const [fichaId, setFichaId] = useState(null);
+    const [editor, setEditor] = useState(null); const [bloque, setBloque] = useState(null); const [abierta, setAbierta] = useState(null);
+    const [prioAbierto, setPrioAbierto] = useState(false); const [trabajos, setTrabajos] = useState(null); const [verSug, setVerSug] = useState(true);
+    const [recargaT, setRecargaT] = useState(0);
+    useEffect(() => { if (ro || vista !== "dia") return; let vivo = true; trabajosAbiertos().then((l) => { if (vivo) setTrabajos(l); }).catch(() => {}); return () => { vivo = false; }; }, [vista, recargaT]); const [fichaId, setFichaId] = useState(null);
     const [colocar, setColocar] = useState(null);       // cita a colocar que viene de un caso o una garantía
     const [aviso, setAviso] = useState("");
     useEffect(() => { if (!aviso || /No se pudo/.test(aviso)) return; const t = setTimeout(() => setAviso(""), 5000); return () => clearTimeout(t); }, [aviso]);
@@ -979,6 +1027,7 @@
         h("div", { style: { display: "flex", gap: "2px", background: T.bg, borderRadius: "10px", padding: "3px" } },
           [["dia", "Día"], ["semana", "Semana"], ["mes", "Mes"], ["agenda", "Agenda"]].map(([k, l]) => h("button", { key: k, "data-cal-vista": k, onClick: () => setVista(k), style: { border: "none", borderRadius: "8px", padding: "6px 12px", cursor: "pointer", fontSize: "13px", fontWeight: 800, background: vista === k ? T.surface : "transparent", color: vista === k ? T.ink : T.inkSoft, boxShadow: vista === k ? "0 1px 3px rgba(15,27,46,.15)" : "none" } }, l))),
         admin ? h("button", { "data-cal-vac-nueva": "1", onClick: () => setVacEd({ desde: keyD(vista === "dia" ? fecha : new Date()) }), style: { ...btn(T, "s"), padding: "7px 12px", color: "#7E22CE", borderColor: "#C4B5FD" } }, "+ Vacaciones / ausencia") : null,
+        ro ? null : h("button", { "data-cal-prioridades-btn": "1", onClick: () => setPrioAbierto(true), title: "Prioridad de cada vehículo por montar, preparar o reparar", style: { ...btn(T, "s"), padding: "7px 14px" } }, "⚑ Prioridades"),
         ro ? null : h("button", { "data-cal-bloque-nuevo": "1", onClick: () => { const d = vista === "dia" ? fecha : new Date(); setBloque({ fecha: keyD(laborable(d) ? d : fecha) }); }, style: { ...btn(T, "s"), padding: "7px 14px" } }, "🔧 Bloque de trabajo"),
         ro ? null : h("button", { "data-cal-nueva": "1", onClick: () => nueva(), style: { ...btn(T, "p"), padding: "7px 14px" } }, "+ Nueva cita")),
       colocar ? h("div", { "data-cal-colocar": "1", style: { display: "flex", gap: "10px", alignItems: "center", justifyContent: "space-between", background: "#EEF2FF", border: `1px solid ${T.rust}`, borderRadius: "10px", padding: "9px 12px", marginBottom: "10px", fontSize: "13.5px" } },
@@ -1022,10 +1071,21 @@
                       h("div", { style: { fontSize: "20px", fontWeight: 800, color: mismo(c.dia, new Date()) ? T.rust : T.ink } }, c.dia.getDate()),
                       capas.citas ? h(CupoChip, { d: c.dia }) : null))),
               vista === "dia" && capas.citas ? h("div", { "data-cal-cupo-hoy": "1", style: { fontSize: "12.5px", padding: "6px 10px", borderBottom: `1px solid ${T.border}`, background: T.bg } }, h("b", null, "Horas para citas: "), resumenCupo(cupoDe(fecha)), " · ", MEC_CUPO.map((m) => { const pm = cupoDe(fecha).porMec[m]; return `${m} ${pm.disponible ? `${pm.usado}/${pm.cap} h` : "✕"}`; }).join(" · ")) : null,
+              vista === "dia" && capas.citas && !ro && verSug && keyD(fecha) >= keyD(new Date()) && laborable(fecha) ? (() => { const sg = sugerir(cupoDe(fecha), trabajos);
+                if (!sg.length) return null; const pr = (t) => prioDe(t.prioridad);
+                return h("div", { "data-cal-sugerencias": "1", style: { padding: "8px 10px", borderBottom: `1px solid ${T.border}`, background: T.brandSoft || T.bg, display: "flex", flexDirection: "column", gap: "6px" } },
+                  h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } }, h("b", { style: { fontSize: "12.5px" } }, "💡 Sugerencias para completar la jornada"),
+                    h("button", { onClick: () => setVerSug(false), style: { ...btn(T), padding: "1px 8px", fontSize: "12px" } }, "Ocultar")),
+                  sg.map((x) => h("div", { key: x.mec, "data-cal-sug": x.mec, style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "13px" } },
+                    h("span", { style: { fontWeight: 700, minWidth: "130px" } }, `${x.mec} · ${x.libre} h libres`), "→",
+                    h("span", { style: { flex: "1 1 240px" } }, `${x.t.kind === "alquiler" ? "🚐" : x.t.vo ? "🧰" : "🔧"} ${x.t.lbl} `, h("span", { style: { fontSize: "11px", fontWeight: 700, color: "#fff", background: pr(x.t)[2], borderRadius: "999px", padding: "1px 7px" } }, pr(x.t)[1])),
+                    h("button", { "data-cal-sug-asignar": x.mec, onClick: () => setBloque({ fecha: keyD(fecha), mecanico: x.mec, trabajo: x.t.key }), style: { ...btn(T, "p"), padding: "4px 10px", fontSize: "12.5px" } }, "Asignar bloque"))));
+              })() : null,
               h(FilaTodoDia, { T, cols, citas: vis, extras, colDe, onAbrir: setAbierta, unaFila: vista === "dia" }),
               h("div", { "data-cal-scroll": "1", style: { maxHeight: "calc(100vh - 230px)", minHeight: "420px", overflowY: "auto" } },
                 h(Cuadricula, { T, cols, citas: vis, colDe, ro, onAbrir: setAbierta, onMover, onEstirar, onCrear: (col, m0, m1) => nueva(col.dia, m0, m1, col.mec !== undefined ? { mecanico: col.mec } : undefined) }))))),
-      bloque ? h(BloqueTrabajo, { T, F, inicial: bloque, onClose: () => setBloque(null), onSaved: (c) => { setBloque(null); setAviso(`Bloque de trabajo guardado: ${fCorta(new Date(c.inicio))} · ${mecsDe(c).join(" y ")} · ${String(c.horas_estimadas).replace(".", ",")} h.`); cargar(); } }) : null,
+      prioAbierto ? h(Prioridades, { T, F, onClose: () => { setPrioAbierto(false); setRecargaT((x) => x + 1); } }) : null,
+      bloque ? h(BloqueTrabajo, { T, F, inicial: bloque, onClose: () => setBloque(null), onSaved: (c) => { setBloque(null); setRecargaT((x) => x + 1); setAviso(`Bloque de trabajo guardado: ${fCorta(new Date(c.inicio))} · ${mecsDe(c).join(" y ")} · ${String(c.horas_estimadas).replace(".", ",")} h.`); cargar(); } }) : null,
       editor ? h(Editor, { T, F, inicial: editor, onBloque: (b) => { setEditor(null); setBloque(b); }, onClose: () => setEditor(null), onSaved: (c) => { setEditor(null); setColocar(null); setAviso(editor.id ? "Cita guardada." : `Cita creada: ${fCorta(new Date(c.inicio))} ${c.todo_dia ? "" : hm(new Date(c.inicio))}.`); setFecha(d0(new Date(c.inicio))); cargar(); } }) : null,
       info ? h(Info, { T, F, ...info, onClose: () => setInfo(null) }) : null,
       vacEd ? h(VacEditor, { T, F, inicial: vacEd, personas, onClose: () => setVacEd(null), onSaved: (m) => { setVacEd(null); setAviso(m); cargar(); } }) : null,
@@ -1036,7 +1096,57 @@
       fichaId && window.AcllarGarantias && window.AcllarGarantias.FichaCliente ? h(window.AcllarGarantias.FichaCliente, { T, F, id: fichaId, onClose: () => setFichaId(null), onChanged: cargar }) : null);
   }
 
+  // ---------- Aviso de cierre: a partir de las 16:00, lo que acabó y sigue sin cerrar ----------
+  // Para que las horas registradas sean las reales: hay que decir a qué hora terminó cada trabajo (o que no se hizo).
+  // Lo de días anteriores sin cerrar sale siempre. Solo se puede posponer 30 minutos.
+  const HORA_AVISO = 16, SNOOZE_K = "acllar_cierre_pospuesto";
+  function AvisoCierre({ T, F }) {
+    const [pend, setPend] = useState([]); const [abierto, setAbierto] = useState(false); const [tick, setTick] = useState(0);
+    const [fines, setFines] = useState({}); const [rep2, setRep2] = useState({}); const [trab, setTrab] = useState(null); const [err, setErr] = useState("");
+    const admin = esAdminCal();
+    const cargarP = async () => { if (!admin) return; const ahora = new Date(), hoyK = keyD(ahora);
+      const { data } = await sb().from("citas").select("*").eq("estado", "programada").in("tipo", ["taller", "garantia"]).lt("fin", ahora.toISOString()).gte("fin", new Date(Date.now() - 60 * 864e5).toISOString()).order("inicio");
+      const xs = (data || []).filter((c) => !c.todo_dia && (keyD(new Date(c.inicio)) < hoyK || ahora.getHours() >= HORA_AVISO)); setPend(xs); if (!xs.length) setAbierto(false); };
+    useEffect(() => { cargarP(); const t = setInterval(() => { cargarP(); setTick((x) => x + 1); }, 60000); return () => clearInterval(t); }, []);
+    if (!admin || !pend.length) return null;
+    let pospuesto = 0; try { pospuesto = Number(localStorage.getItem(SNOOZE_K)) || 0; } catch (e) {}
+    const hmD = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`, fc = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+    const fH = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+    const cerrar = async (c, estado) => { setErr(""); const ini = new Date(c.inicio), fin0 = new Date(c.fin); const p = { estado };
+      if (estado === "realizada") { const t0 = fines[c.id] || hmD(fin0); const [hh, mm] = t0.split(":").map(Number); const fin = new Date(ini); fin.setHours(hh || 0, mm || 0, 0, 0);
+        if (!(fin > ini)) { setErr("La hora de fin tiene que ser posterior al inicio."); return; }
+        if (+fin !== +fin0) { p.fin = fin.toISOString(); p.horas_previstas = c.horas_previstas != null ? c.horas_previstas : c.horas_estimadas; p.horas_estimadas = Math.round(horasCita(mecsDe(c)[0] || c.mecanico || null, ini, fin, false) * 100) / 100 || Math.round((fin - ini) / 36e3) / 100; }
+        if (c.alquiler && rep2[c.id]) p.alquiler = { ...c.alquiler, reparado: true }; }
+      setTrab(c.id); const { error } = await sb().from("citas").update(p).eq("id", c.id); setTrab(null);
+      if (error) { setErr("No se pudo guardar: " + error.message); return; }
+      if (p.alquiler) avisarAlquiler(); setPend((xs) => xs.filter((x) => x.id !== c.id)); };
+    const banner = Date.now() > pospuesto ? h("div", { "data-cal-aviso-cierre": String(pend.length), style: { position: "fixed", left: "50%", top: "10px", transform: "translateX(-50%)", zIndex: 1400, background: "#DC2626", color: "#fff", borderRadius: "14px", padding: "12px 16px", boxShadow: "0 10px 30px rgba(220,38,38,.45)", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", fontFamily: F.body, maxWidth: "calc(100vw - 20px)", animation: "acllarLatido 1.6s ease-in-out infinite" } },
+        h("style", null, "@keyframes acllarLatido{0%,100%{box-shadow:0 10px 30px rgba(220,38,38,.45)}50%{box-shadow:0 0 0 6px rgba(220,38,38,.25),0 10px 30px rgba(220,38,38,.6)}}"),
+        h("div", null, h("div", { style: { fontWeight: 800, fontSize: "15px" } }, `⏱ ${pend.length} trabajo${pend.length > 1 ? "s" : ""} sin cerrar`), h("div", { style: { fontSize: "12.5px", opacity: 0.95 } }, "Define cuánto duró cada uno para que cuenten las horas reales.")),
+        h("button", { "data-cal-aviso-abrir": "1", onClick: () => setAbierto(true), style: { cursor: "pointer", border: "none", borderRadius: "10px", padding: "8px 14px", background: "#fff", color: "#B91C1C", fontWeight: 800, fontSize: "14px", fontFamily: F.body } }, "Cerrar ahora"),
+        h("button", { "data-cal-aviso-posponer": "1", onClick: () => { try { localStorage.setItem(SNOOZE_K, String(Date.now() + 30 * 60000)); } catch (e) {} setTick((x) => x + 1); }, style: { cursor: "pointer", border: "1px solid rgba(255,255,255,.6)", borderRadius: "10px", padding: "7px 10px", background: "transparent", color: "#fff", fontWeight: 700, fontSize: "12.5px", fontFamily: F.body } }, "En 30 min")) : null;
+    const lista = abierto ? h("div", { role: "dialog", "aria-label": "Cerrar trabajos", "data-cal-cierre": "1", style: { position: "fixed", inset: 0, zIndex: 1410, display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "30px 12px" } },
+        h("div", { onClick: () => setAbierto(false), style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.45)" } }),
+        h("div", { style: { position: "relative", width: "min(820px, 100%)", background: T.surface, borderRadius: "16px", borderTop: "5px solid #DC2626", padding: "20px", display: "flex", flexDirection: "column", gap: "10px", fontFamily: F.body, color: T.ink } },
+          h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("div", { style: { fontFamily: F.display, fontSize: "20px", fontWeight: 800 } }, "¿Cuánto duró cada trabajo?"),
+            h("button", { onClick: () => setAbierto(false), "aria-label": "Cerrar", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: "22px", color: T.inkSoft } }, "×")),
+          h("div", { style: { fontSize: "13px", color: T.inkSoft } }, "Pon la hora a la que terminó de verdad (viene la prevista) y pulsa «Hecho». Si no se llegó a hacer, «No se hizo»."),
+          err ? h("div", { style: { color: T.danger, fontSize: "13px", fontWeight: 600 } }, err) : null,
+          pend.map((c) => { const ini = new Date(c.inicio), fin0 = new Date(c.fin), t0 = fines[c.id] || hmD(fin0); const [hh, mm] = t0.split(":").map(Number); const fn = new Date(ini); fn.setHours(hh || 0, mm || 0, 0, 0);
+            const hReal = fn > ini ? horasCita(mecsDe(c)[0] || c.mecanico || null, ini, fn, false) : 0, cliente = c.caso_id || c.garantia_id;
+            return h("div", { key: c.id, "data-cal-cierre-fila": c.id, style: { borderTop: `1px solid ${T.border}`, paddingTop: "10px", display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
+              h("div", { style: { flex: "1 1 260px", minWidth: 0 } }, h("div", { style: { fontWeight: 700, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, (c.titulo || "Cita").split("\n")[0]),
+                h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, `${fc(ini)} · ${mecsDe(c).join(" y ") || "sin mecánico"} · previsto ${hmD(ini)}–${hmD(fin0)} (${fH(Number(c.horas_estimadas) || 0)} h)`)),
+              h("label", { style: { display: "flex", alignItems: "center", gap: "6px", fontSize: "13px" } }, "Terminó a las", h("input", { type: "time", step: 900, "aria-label": "Terminó a las", value: t0, onChange: (ev) => setFines((x) => ({ ...x, [c.id]: ev.target.value })), style: { ...inp(T), width: "auto", padding: "6px 8px" } })),
+              h("span", { style: { fontSize: "12.5px", fontWeight: 700, minWidth: "52px" } }, hReal > 0 ? `${fH(hReal)} h` : "—"),
+              c.alquiler ? h("label", { style: { display: "flex", alignItems: "center", gap: "5px", fontSize: "12.5px" } }, h("input", { type: "checkbox", "data-cal-cierre-reparado": c.id, checked: !!rep2[c.id], onChange: (ev) => setRep2((x) => ({ ...x, [c.id]: ev.target.checked })) }), "Quedó reparado") : null,
+              h("button", { "data-cal-cierre-hecho": c.id, disabled: trab === c.id, onClick: () => cerrar(c, "realizada"), style: btn(T, "p") }, "✓ Hecho"),
+              cliente ? h("button", { "data-cal-cierre-novino": c.id, disabled: trab === c.id, onClick: () => cerrar(c, "no_presentado"), style: btn(T, "s") }, "No vino") : null,
+              h("button", { "data-cal-cierre-no": c.id, disabled: trab === c.id, onClick: () => cerrar(c, "anulada"), style: btn(T, "s") }, "No se hizo")); }))) : null;
+    return h(React.Fragment, null, banner, lista);
+  }
   window.AcllarCalendario = Calendario;
+  window.AcllarCalendario.AvisoCierre = AvisoCierre;
   window.AcllarCalendario.cupo = { mecsDe, horasCita, finParaHoras, cupoRango, comprobarCupo, comprobarMover, resumenCupo, keyD, deKey, huecosDe, enteras, horasJornada, MEC_CUPO, HUECOS_MEC, HORAS_CORTA, turnosDe, bloquesDe, minTrabajo, txtTurnos, enHorario, conMin, laborable, esAdmin: esAdminCal };
   window.AcllarCalendario._test = { aItems, carriles, enHorario, msgRecordatorio, MECANICOS, colorMec, bloquesDe, minTrabajo, turnosDe, horasCita, finParaHoras };
 })();

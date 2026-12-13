@@ -15761,7 +15761,7 @@ Backup: ${(parsed.vehicles || []).length} veh\xEDculos, ${(parsed.damages || [])
         theme,
         onToggleTheme: toggleTheme
       }
-    ), !soloAlquiler && React.createElement(MantBanner, { vehicles: state.vehicles, onOpen: (id) => { setGrupo("alquiler"); setActiveTab("fleet"); setDetailOrigin("fleet"); setSelectedVehicleId(id); setView("detail"); } }),
+    ), !soloAlquiler && window.AcllarCalendario && window.AcllarCalendario.AvisoCierre && React.createElement(window.AcllarCalendario.AvisoCierre, { T, F }), !soloAlquiler && React.createElement(MantBanner, { vehicles: state.vehicles, onOpen: (id) => { setGrupo("alquiler"); setActiveTab("fleet"); setDetailOrigin("fleet"); setSelectedVehicleId(id); setView("detail"); } }),
       React.createElement(VozGlobal, { vehicles: state.vehicles, damages: state.damages, depositLog: state.depositLog,
         onAbrirOT: (id) => {
           const idn = (x) => String(x || "").toUpperCase().replace(/[A-Z]+$/, "").replace(/-0*/, "-");
