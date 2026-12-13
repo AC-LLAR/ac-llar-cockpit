@@ -1103,10 +1103,20 @@
   function AvisoCierre({ T, F }) {
     const [pend, setPend] = useState([]); const [abierto, setAbierto] = useState(false); const [tick, setTick] = useState(0);
     const [fines, setFines] = useState({}); const [rep2, setRep2] = useState({}); const [trab, setTrab] = useState(null); const [err, setErr] = useState("");
+    const [ctx, setCtx] = useState({}); const [verQue, setVerQue] = useState({});
     const admin = esAdminCal();
     const cargarP = async () => { if (!admin) return; const ahora = new Date(), hoyK = keyD(ahora);
       const { data } = await sb().from("citas").select("*").eq("estado", "programada").in("tipo", ["taller", "garantia"]).lt("fin", ahora.toISOString()).gte("fin", new Date(Date.now() - 60 * 864e5).toISOString()).order("inicio");
-      const xs = (data || []).filter((c) => !c.todo_dia && (keyD(new Date(c.inicio)) < hoyK || ahora.getHours() >= HORA_AVISO)); setPend(xs); if (!xs.length) setAbierto(false); };
+      const xs = (data || []).filter((c) => !c.todo_dia && (keyD(new Date(c.inicio)) < hoyK || ahora.getHours() >= HORA_AVISO)); setPend(xs); if (!xs.length) setAbierto(false);
+      // para acordarse de qué era: cliente, caso / garantía / expediente
+      const uniq = (a) => [...new Set(a.filter(Boolean))];
+      const kIds = uniq(xs.map((c) => c.caso_id)), gIds = uniq(xs.map((c) => c.garantia_id)), mIds = uniq(xs.map((c) => c.montaje_id)), cIds = uniq(xs.map((c) => c.cliente_id));
+      const [k, g, m, cl] = await Promise.all([kIds.length ? sb().from("crm_casos").select("id,tipo,estado,consulta,vehiculo,cliente_id").in("id", kIds) : { data: [] },
+        gIds.length ? sb().from("garantias").select("id,numero,descripcion,vehiculo,cliente_id").in("id", gIds) : { data: [] },
+        mIds.length ? sb().from("montajes").select("id,numero,tipo,vehiculo").in("id", mIds) : { data: [] },
+        cIds.length ? sb().from("crm_clientes").select("id,nombre,apellidos").in("id", cIds) : { data: [] }]);
+      const by = (r) => Object.fromEntries((r.data || []).map((x) => [x.id, x]));
+      setCtx({ k: by(k), g: by(g), m: by(m), cl: by(cl) }); };
     useEffect(() => { cargarP(); const t = setInterval(() => { cargarP(); setTick((x) => x + 1); }, 60000); return () => clearInterval(t); }, []);
     if (!admin || !pend.length) return null;
     let pospuesto = 0; try { pospuesto = Number(localStorage.getItem(SNOOZE_K)) || 0; } catch (e) {}
@@ -1136,7 +1146,18 @@
             const hReal = fn > ini ? horasCita(mecsDe(c)[0] || c.mecanico || null, ini, fn, false) : 0, cliente = c.caso_id || c.garantia_id;
             return h("div", { key: c.id, "data-cal-cierre-fila": c.id, style: { borderTop: `1px solid ${T.border}`, paddingTop: "10px", display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } },
               h("div", { style: { flex: "1 1 260px", minWidth: 0 } }, h("div", { style: { fontWeight: 700, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, (c.titulo || "Cita").split("\n")[0]),
-                h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, `${fc(ini)} · ${mecsDe(c).join(" y ") || "sin mecánico"} · previsto ${hmD(ini)}–${hmD(fin0)} (${fH(Number(c.horas_estimadas) || 0)} h)`)),
+                h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, `${fc(ini)} · ${mecsDe(c).join(" y ") || "sin mecánico"} · previsto ${hmD(ini)}–${hmD(fin0)} (${fH(Number(c.horas_estimadas) || 0)} h)`),
+                (() => { const K = (ctx.k || {})[c.caso_id], G = (ctx.g || {})[c.garantia_id], M = (ctx.m || {})[c.montaje_id], CL = (ctx.cl || {})[c.cliente_id || (K && K.cliente_id) || (G && G.cliente_id)];
+                  const veh = c.vehiculo ? vehTxt(c.vehiculo) : K && K.vehiculo ? K.vehiculo : G && G.vehiculo ? vehTxt(G.vehiculo) : M && M.vehiculo ? vehTxt(M.vehiculo) : "";
+                  const que = K ? K.consulta : G ? G.descripcion : c.alquiler ? (c.alquiler.danos || []).map((x) => "- " + x.txt).join("\n") : c.notas || "";
+                  const ir = K ? ["Abrir caso →", () => { setAbierto(false); irA("clientes", { acllar_crm_abrir_caso: K.id }); }] : G ? [`Abrir garantía ${G.numero} →`, () => { setAbierto(false); irA("garantias", { acllar_garantia_abrir: G.id }); }]
+                    : M ? [`Abrir expediente ${M.numero} →`, () => { setAbierto(false); irA(M.tipo === "ocasion" ? "ocasion" : "montajes", { acllar_montaje_abrir: M.id }); }] : null;
+                  const abierto2 = !!verQue[c.id];
+                  return h("div", { style: { marginTop: "3px" } },
+                    h("div", { style: { fontSize: "12.5px" } }, [CL ? nombreCli(CL) : null, veh].filter(Boolean).join(" · "),
+                      que ? h("button", { "data-cal-cierre-ver": c.id, onClick: () => setVerQue((x) => ({ ...x, [c.id]: !abierto2 })), style: { border: "none", background: "transparent", color: T.brandInk || T.rust, cursor: "pointer", fontWeight: 700, fontSize: "12.5px", padding: "0 0 0 8px", fontFamily: F.body } }, abierto2 ? "Ocultar ▴" : "Ver qué era ▾") : null,
+                      ir ? h("button", { "data-cal-cierre-ir": c.id, onClick: ir[1], style: { border: "none", background: "transparent", color: T.brandInk || T.rust, cursor: "pointer", fontWeight: 700, fontSize: "12.5px", padding: "0 0 0 8px", fontFamily: F.body } }, ir[0]) : null),
+                    abierto2 && que ? h("div", { "data-cal-cierre-que": c.id, style: { marginTop: "4px", fontSize: "12.5px", whiteSpace: "pre-wrap", background: T.bg, borderRadius: "8px", padding: "6px 8px", maxHeight: "140px", overflowY: "auto" } }, que) : null); })()),
               h("label", { style: { display: "flex", alignItems: "center", gap: "6px", fontSize: "13px" } }, "Terminó a las", h("input", { type: "time", step: 900, "aria-label": "Terminó a las", value: t0, onChange: (ev) => setFines((x) => ({ ...x, [c.id]: ev.target.value })), style: { ...inp(T), width: "auto", padding: "6px 8px" } })),
               h("span", { style: { fontSize: "12.5px", fontWeight: 700, minWidth: "52px" } }, hReal > 0 ? `${fH(hReal)} h` : "—"),
               c.alquiler ? h("label", { style: { display: "flex", alignItems: "center", gap: "5px", fontSize: "12.5px" } }, h("input", { type: "checkbox", "data-cal-cierre-reparado": c.id, checked: !!rep2[c.id], onChange: (ev) => setRep2((x) => ({ ...x, [c.id]: ev.target.checked })) }), "Quedó reparado") : null,
