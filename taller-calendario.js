@@ -18,6 +18,8 @@
   const rolCal = () => (window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null);
   const puedeCitas = () => { const r = rolCal(); return !r || ["admin", "taller", "comercial"].includes(r); };
   const esAdminCal = () => { const r = rolCal(); return !r || r === "admin"; };
+  // Organizar el trabajo interno (bloques, prioridades, sugerencias) es cosa del taller: los comerciales solo ven las citas
+  const organizaTaller = () => { const r = rolCal(); return !r || ["admin", "taller"].includes(r); };
   const CAPAS = [["salidas", "Salidas alquiler", "#15803D", "#F0FDF4"], ["devol", "Devoluciones alquiler", "#C2410C", "#FFF7ED"], ["citas", "Citas de taller", "#2563EB", "#EFF6FF"],
     ["entregas", "Entrega de vehículos de venta", "#0E7490", "#ECFEFF"], ["vac", "Vacaciones y ausencias", "#7E22CE", "#FAF5FF"]];
   const capaC = (k) => CAPAS.find((x) => x[0] === k) || CAPAS[0];
@@ -865,7 +867,7 @@
     const [citas, setCitas] = useState([]); const [entregas, setEntregas] = useState([]); const [cargando, setCargando] = useState(true); const [err, setErr] = useState("");
     const [reservas, setReservas] = useState([]); const [vacs, setVacs] = useState([]);
     const [info, setInfo] = useState(null); const [vacEd, setVacEd] = useState(null);
-    const ro = !puedeCitas(); const admin = esAdminCal();
+    const ro = !puedeCitas(); const admin = esAdminCal(); const jefe = organizaTaller();
     const [capas, setCapas] = useState(() => { const def = Object.fromEntries(CAPAS.map((c) => [c[0], true])); try { return { ...def, ...JSON.parse(lsGet("acllar_cal_capas") || "{}") }; } catch (e) { return def; } });
     const [sedesOff, setSedesOff] = useState(() => { try { return new Set(JSON.parse(lsGet("acllar_cal_sedes_ocultas") || "[]")); } catch (e) { return new Set(); } });
     useEffect(() => { lsSet("acllar_cal_capas", JSON.stringify(capas)); }, [capas]);
@@ -874,7 +876,7 @@
     const [editor, setEditor] = useState(null); const [bloque, setBloque] = useState(null); const [abierta, setAbierta] = useState(null);
     const [prioAbierto, setPrioAbierto] = useState(false); const [trabajos, setTrabajos] = useState(null); const [verSug, setVerSug] = useState(true);
     const [recargaT, setRecargaT] = useState(0);
-    useEffect(() => { if (ro || vista !== "dia") return; let vivo = true; trabajosAbiertos().then((l) => { if (vivo) setTrabajos(l); }).catch(() => {}); return () => { vivo = false; }; }, [vista, recargaT]); const [fichaId, setFichaId] = useState(null);
+    useEffect(() => { if (ro || !jefe || vista !== "dia") return; let vivo = true; trabajosAbiertos().then((l) => { if (vivo) setTrabajos(l); }).catch(() => {}); return () => { vivo = false; }; }, [vista, recargaT]); const [fichaId, setFichaId] = useState(null);
     const [colocar, setColocar] = useState(null);       // cita a colocar que viene de un caso o una garantía
     const [aviso, setAviso] = useState("");
     useEffect(() => { if (!aviso || /No se pudo/.test(aviso)) return; const t = setTimeout(() => setAviso(""), 5000); return () => clearTimeout(t); }, [aviso]);
@@ -1027,8 +1029,8 @@
         h("div", { style: { display: "flex", gap: "2px", background: T.bg, borderRadius: "10px", padding: "3px" } },
           [["dia", "Día"], ["semana", "Semana"], ["mes", "Mes"], ["agenda", "Agenda"]].map(([k, l]) => h("button", { key: k, "data-cal-vista": k, onClick: () => setVista(k), style: { border: "none", borderRadius: "8px", padding: "6px 12px", cursor: "pointer", fontSize: "13px", fontWeight: 800, background: vista === k ? T.surface : "transparent", color: vista === k ? T.ink : T.inkSoft, boxShadow: vista === k ? "0 1px 3px rgba(15,27,46,.15)" : "none" } }, l))),
         admin ? h("button", { "data-cal-vac-nueva": "1", onClick: () => setVacEd({ desde: keyD(vista === "dia" ? fecha : new Date()) }), style: { ...btn(T, "s"), padding: "7px 12px", color: "#7E22CE", borderColor: "#C4B5FD" } }, "+ Vacaciones / ausencia") : null,
-        ro ? null : h("button", { "data-cal-prioridades-btn": "1", onClick: () => setPrioAbierto(true), title: "Prioridad de cada vehículo por montar, preparar o reparar", style: { ...btn(T, "s"), padding: "7px 14px" } }, "⚑ Prioridades"),
-        ro ? null : h("button", { "data-cal-bloque-nuevo": "1", onClick: () => { const d = vista === "dia" ? fecha : new Date(); setBloque({ fecha: keyD(laborable(d) ? d : fecha) }); }, style: { ...btn(T, "s"), padding: "7px 14px" } }, "🔧 Bloque de trabajo"),
+        ro || !jefe ? null : h("button", { "data-cal-prioridades-btn": "1", onClick: () => setPrioAbierto(true), title: "Prioridad de cada vehículo por montar, preparar o reparar", style: { ...btn(T, "s"), padding: "7px 14px" } }, "⚑ Prioridades"),
+        ro || !jefe ? null : h("button", { "data-cal-bloque-nuevo": "1", onClick: () => { const d = vista === "dia" ? fecha : new Date(); setBloque({ fecha: keyD(laborable(d) ? d : fecha) }); }, style: { ...btn(T, "s"), padding: "7px 14px" } }, "🔧 Bloque de trabajo"),
         ro ? null : h("button", { "data-cal-nueva": "1", onClick: () => nueva(), style: { ...btn(T, "p"), padding: "7px 14px" } }, "+ Nueva cita")),
       colocar ? h("div", { "data-cal-colocar": "1", style: { display: "flex", gap: "10px", alignItems: "center", justifyContent: "space-between", background: "#EEF2FF", border: `1px solid ${T.rust}`, borderRadius: "10px", padding: "9px 12px", marginBottom: "10px", fontSize: "13.5px" } },
         h("span", null, "📅 Dando cita a ", h("b", null, colocar.cliente ? nombreCli(colocar.cliente) : "—"), colocar.txt ? ` (${colocar.txt})` : "", ": arrastra sobre el hueco del calendario o pulsa «+ Nueva cita»."),
@@ -1071,7 +1073,7 @@
                       h("div", { style: { fontSize: "20px", fontWeight: 800, color: mismo(c.dia, new Date()) ? T.rust : T.ink } }, c.dia.getDate()),
                       capas.citas ? h(CupoChip, { d: c.dia }) : null))),
               vista === "dia" && capas.citas ? h("div", { "data-cal-cupo-hoy": "1", style: { fontSize: "12.5px", padding: "6px 10px", borderBottom: `1px solid ${T.border}`, background: T.bg } }, h("b", null, "Horas para citas: "), resumenCupo(cupoDe(fecha)), " · ", MEC_CUPO.map((m) => { const pm = cupoDe(fecha).porMec[m]; return `${m} ${pm.disponible ? `${pm.usado}/${pm.cap} h` : "✕"}`; }).join(" · ")) : null,
-              vista === "dia" && capas.citas && !ro && verSug && keyD(fecha) >= keyD(new Date()) && laborable(fecha) ? (() => { const sg = sugerir(cupoDe(fecha), trabajos);
+              vista === "dia" && capas.citas && !ro && jefe && verSug && keyD(fecha) >= keyD(new Date()) && laborable(fecha) ? (() => { const sg = sugerir(cupoDe(fecha), trabajos);
                 if (!sg.length) return null; const pr = (t) => prioDe(t.prioridad);
                 return h("div", { "data-cal-sugerencias": "1", style: { padding: "8px 10px", borderBottom: `1px solid ${T.border}`, background: T.brandSoft || T.bg, display: "flex", flexDirection: "column", gap: "6px" } },
                   h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } }, h("b", { style: { fontSize: "12.5px" } }, "💡 Sugerencias para completar la jornada"),
@@ -1086,7 +1088,7 @@
                 h(Cuadricula, { T, cols, citas: vis, colDe, ro, onAbrir: setAbierta, onMover, onEstirar, onCrear: (col, m0, m1) => nueva(col.dia, m0, m1, col.mec !== undefined ? { mecanico: col.mec } : undefined) }))))),
       prioAbierto ? h(Prioridades, { T, F, onClose: () => { setPrioAbierto(false); setRecargaT((x) => x + 1); } }) : null,
       bloque ? h(BloqueTrabajo, { T, F, inicial: bloque, onClose: () => setBloque(null), onSaved: (c) => { setBloque(null); setRecargaT((x) => x + 1); setAviso(`Bloque de trabajo guardado: ${fCorta(new Date(c.inicio))} · ${mecsDe(c).join(" y ")} · ${String(c.horas_estimadas).replace(".", ",")} h.`); cargar(); } }) : null,
-      editor ? h(Editor, { T, F, inicial: editor, onBloque: (b) => { setEditor(null); setBloque(b); }, onClose: () => setEditor(null), onSaved: (c) => { setEditor(null); setColocar(null); setAviso(editor.id ? "Cita guardada." : `Cita creada: ${fCorta(new Date(c.inicio))} ${c.todo_dia ? "" : hm(new Date(c.inicio))}.`); setFecha(d0(new Date(c.inicio))); cargar(); } }) : null,
+      editor ? h(Editor, { T, F, inicial: editor, onBloque: jefe ? (b) => { setEditor(null); setBloque(b); } : null, onClose: () => setEditor(null), onSaved: (c) => { setEditor(null); setColocar(null); setAviso(editor.id ? "Cita guardada." : `Cita creada: ${fCorta(new Date(c.inicio))} ${c.todo_dia ? "" : hm(new Date(c.inicio))}.`); setFecha(d0(new Date(c.inicio))); cargar(); } }) : null,
       info ? h(Info, { T, F, ...info, onClose: () => setInfo(null) }) : null,
       vacEd ? h(VacEditor, { T, F, inicial: vacEd, personas, onClose: () => setVacEd(null), onSaved: (m) => { setVacEd(null); setAviso(m); cargar(); } }) : null,
       abierta ? h(Detalle, { T, F, ro, cita: citas.find((x) => x.id === abierta.id) || (busq || []).find((x) => x.id === abierta.id) || abierta, onClose: () => setAbierta(null), onCambiado: cargar, onCliente: (id) => setFichaId(id),

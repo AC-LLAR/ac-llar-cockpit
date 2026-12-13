@@ -4217,7 +4217,7 @@ Los da\xF1os no se eliminan ni se marcan como reparados \u2014 quedan registrado
         onChangeRepair: (r) => onChangeDamageRepair(d.id, r),
         onDelete: () => onDeleteDamage(d.id),
         onMarkRepaired: () => onMarkRepaired(d.id),
-        onRepararAhora: () => setReparar(d.id),
+        onRepararAhora: (window.acllarCloud && window.acllarCloud.rol && window.acllarCloud.rol() === "alquiler") ? null : () => setReparar(d.id), // Alquiler: sin «Reparar ahora» (lo organiza el jefe de taller)
         enTaller: enTaller[d.id] || null,
         onChangeMecanico: onChangeMecanico ? () => onChangeMecanico(d.id) : null
       }
@@ -4414,8 +4414,8 @@ Los da\xF1os no se eliminan ni se marcan como reparados \u2014 quedan registrado
         Object.keys(REPAIR_STATES).map((k) => /* @__PURE__ */ React.createElement("option", { key: k, value: k }, REPAIR_STATES[k].label))
       );
     })()), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: "2px", alignItems: "center" } }, damageRepair(damage) === "REPARADO" && onChangeMecanico && React.createElement("button", { onClick: onChangeMecanico, title: damage.mecanico ? "Reparado por " + damage.mecanico + " · clic para cambiar" : "Asignar el mecánico que lo reparó", style: { background: T.surface, color: damage.mecanico ? T.ok : T.inkSoft, border: `1px ${damage.mecanico ? "solid" : "dashed"} ${T.border}`, padding: "4px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, cursor: "pointer", fontFamily: F.body, whiteSpace: "nowrap" } }, damage.mecanico ? "🔧 " + damage.mecanico : "🔧 Asignar mecánico"), !isResolved && (enTaller ? React.createElement("span", { "data-en-taller": damage.id, title: "Bloque de trabajo en el calendario de taller", style: { background: "#F2E9FB", color: "#6D28D9", border: "1px solid #D8C7F5", padding: "4px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap", marginRight: "4px" } }, "🔧 En taller · " + enTaller)
-      : React.createElement("button", { onClick: onRepararAhora || onMarkRepaired, "data-reparar-ahora-btn": damage.id, title: "Crear una cita de taller para repararlo (carga las horas al mecánico)", style: { background: T.surface, color: "#6D28D9", border: "1px solid #D8C7F5", padding: "5px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, cursor: "pointer", fontFamily: F.body, display: "inline-flex", alignItems: "center", gap: "4px", marginRight: "4px", whiteSpace: "nowrap" } },
-        React.createElement(Wrench, { size: 12 }), "Reparar ahora")), /* @__PURE__ */ React.createElement(IconButton, { icon: Edit2, onClick: onEdit, label: "Editar" }), /* @__PURE__ */ React.createElement(IconButton, { icon: Trash2, onClick: onDelete, label: "Eliminar" })));
+      : React.createElement("button", { onClick: onRepararAhora || onMarkRepaired, "data-reparar-ahora-btn": onRepararAhora ? damage.id : undefined, title: onRepararAhora ? "Crear un bloque de trabajo en el taller para repararlo (carga las horas al mecánico)" : "Marcar reparado", style: { background: T.surface, color: "#6D28D9", border: "1px solid #D8C7F5", padding: "5px 9px", borderRadius: "10px", fontSize: "11px", fontWeight: 700, cursor: "pointer", fontFamily: F.body, display: "inline-flex", alignItems: "center", gap: "4px", marginRight: "4px", whiteSpace: "nowrap" } },
+        React.createElement(onRepararAhora ? Wrench : CheckCircle, { size: 12 }), onRepararAhora ? "Reparar ahora" : "Reparado")), /* @__PURE__ */ React.createElement(IconButton, { icon: Edit2, onClick: onEdit, label: "Editar" }), /* @__PURE__ */ React.createElement(IconButton, { icon: Trash2, onClick: onDelete, label: "Eliminar" })));
   };
   const IconButton = ({ icon: Icon, onClick, label }) => {
     const [hover, setHover] = useState(false);
