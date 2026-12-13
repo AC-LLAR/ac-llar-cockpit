@@ -289,36 +289,49 @@ window.addEventListener('load', function () {
     return `PR-${ymd}-${acNum}-${padNum(seqNum, 2)}`;
   };
   // Paleta CLARA — papel cálido, tinta profunda, acento rust (la de siempre).
+  // Identidad corporativa AC·LLAR (manual de marca): naranja Pantone 144 C #E98300 (principal),
+  // gris pizarra Pantone 432 C #37424A (secundario), oliva Pantone 582 C #878800 (complementario), negro #1E1E1E.
+  // «rust» es el color de los botones y rellenos principales (texto blanco encima): pizarra, que se lee bien.
+  // El naranja («brand») marca lo activo y seleccionado; con texto encima, negro (blanco sobre naranja no se lee).
   const T_LIGHT = {
-    bg: "#F5F7FB",
-    bgAlt: "#EAEFF6",
+    bg: "#F4F5F6",
+    bgAlt: "#E9EBEC",
     surface: "#FFFFFF",
-    ink: "#0F1B2E",
-    inkSoft: "#5B6B82",
-    inkFaint: "#8B98AB",
-    rust: "#3B5BFF",
-    rustDark: "#2A44D6",
-    rustGlow: "#6E86F8",
-    border: "#E4E9F1",
-    borderHi: "#CBD5E6",
+    ink: "#1E1E1E",
+    inkSoft: "#5E6870",
+    inkFaint: "#8C949A",
+    rust: "#37424A",
+    rustDark: "#262E34",
+    rustGlow: "#7C8890",
+    brand: "#E98300",
+    brandInk: "#B35F00",
+    brandSoft: "#FDE9CF",
+    olive: "#878800",
+    bar: "#37424A",
+    border: "#DFE2E4",
+    borderHi: "#C3C8CC",
     warn: "#B45309",
     danger: "#DC2626",
     ok: "#2A5F2E"
   };
-  // Paleta OSCURA — carbón cálido, mismos roles, acento rust más brillante para
-  // que resalte sobre fondo oscuro. Solo afecta la pantalla, no lo que se imprime.
+  // Paleta OSCURA — pizarra profunda; mismos roles. Solo afecta la pantalla, no lo que se imprime.
   const T_DARK = {
-    bg: "#0E1420",
-    bgAlt: "#141C2B",
-    surface: "#18202F",
-    ink: "#E7ECF4",
-    inkSoft: "#93A2B8",
-    inkFaint: "#64748B",
-    rust: "#5C86FF",
-    rustDark: "#3B5BFF",
-    rustGlow: "#8DA9FF",
-    border: "#28344A",
-    borderHi: "#3A4A63",
+    bg: "#1A1F23",
+    bgAlt: "#20262B",
+    surface: "#262D33",
+    ink: "#ECEEEF",
+    inkSoft: "#A7B0B6",
+    inkFaint: "#77828A",
+    rust: "#5F6E79",
+    rustDark: "#4B5862",
+    rustGlow: "#8E9BA4",
+    brand: "#F29A2E",
+    brandInk: "#F6B262",
+    brandSoft: "#4A3412",
+    olive: "#B5B640",
+    bar: "#14181B",
+    border: "#343D44",
+    borderHi: "#46515A",
     warn: "#F5B455",
     danger: "#F87171",
     ok: "#4ADE80"
@@ -328,10 +341,10 @@ window.addEventListener('load', function () {
   // el cambio se propaga a toda la app sin perder estado (pestaña, scroll, modales).
   let T = T_LIGHT;
   const applyTheme = (mode) => { T = mode === "dark" ? T_DARK : T_LIGHT; };
+  // Tipografía: la corporativa (Trade Gothic) no está disponible en web; el manual indica Arial para la web.
   const F = {
-    display: "'Manrope', system-ui, sans-serif",
-    // serif display, distinctive
-    body: "'Manrope', system-ui, sans-serif",
+    display: "Arial, 'Helvetica Neue', Helvetica, sans-serif",
+    body: "Arial, 'Helvetica Neue', Helvetica, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, monospace"
   };
   const nowIso = () => (/* @__PURE__ */ new Date()).toISOString();
@@ -2737,7 +2750,7 @@ const inicioOT =
   const GroupBar = ({ grupo, onChange }) => React.createElement("div", { style: { background: T.bg, padding: "0 28px" } },
     React.createElement("div", { role: "tablist", "aria-label": "Área", style: { maxWidth: "1280px", margin: "0 auto", display: "flex", gap: "6px", padding: "12px 0 10px" } },
       GRUPOS.map((g) => { const on = grupo === g.id; return React.createElement("button", { key: g.id, role: "tab", "aria-selected": on, onClick: () => onChange(g.id),
-        style: { cursor: "pointer", padding: "8px 18px", borderRadius: "10px", border: `1px solid ${on ? T.ink : T.border}`, background: on ? T.ink : T.surface, color: on ? T.bg : T.inkSoft, fontFamily: F.body, fontSize: "12.5px", fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", transition: "all 120ms" } }, g.label); })));
+        style: { cursor: "pointer", padding: "8px 18px", borderRadius: "10px", border: `1px solid ${on ? T.rust : T.border}`, background: on ? T.rust : T.surface, color: on ? "#FFFFFF" : T.inkSoft, boxShadow: on ? `inset 0 -3px 0 ${T.brand}` : "none", fontFamily: F.body, fontSize: "12.5px", fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", transition: "all 120ms" } }, g.label); })));
   // Pestañas del grupo TALLER. "Casos" (id clientes) = CRM de taller (taller-crm.js → window.AcllarCRM);
   // "Garantías" = expedientes de garantía/chasis (taller-garantias.js → window.AcllarGarantias).
   const TALLER_TABS = [{ id: "clientes", label: "CASOS" }, { id: "calendario", label: "CALENDARIO" }, { id: "garantias", label: "GARANT\xCDAS" }, { id: "montajes", label: "VEH\xCDCULOS NUEVOS" }, { id: "ocasion", label: "VEH\xCDCULOS DE OCASI\xD3N" }, { id: "fuera", label: "FUERA DE TALLER" }];
@@ -2751,7 +2764,7 @@ const inicioOT =
     return React.createElement(React.Fragment, null,
       React.createElement("nav", { style: { background: T.surface, borderTop: `1px solid ${T.border}`, borderBottom: `1px solid ${T.border}`, padding: "0 28px", position: "sticky", top: 0, zIndex: 40 } },
         React.createElement("div", { role: "tablist", style: { maxWidth: "1280px", margin: "0 auto", display: "flex", gap: "2px", minHeight: "44px", alignItems: "center" } },
-          TABS.map((t) => { const on = t.id === tab; return React.createElement("button", { key: t.id, role: "tab", "aria-selected": on, "data-taller-tab": t.id, onClick: () => ir(t.id), style: { display: "flex", alignItems: "center", padding: "12px 14px", border: "none", background: "transparent", color: on ? T.rust : T.inkSoft, fontSize: "14px", fontWeight: 700, fontFamily: F.body, borderBottom: `2.5px solid ${on ? T.rust : "transparent"}`, marginBottom: "-1px", cursor: "pointer" } }, t.label); }))),
+          TABS.map((t) => { const on = t.id === tab; return React.createElement("button", { key: t.id, role: "tab", "aria-selected": on, "data-taller-tab": t.id, onClick: () => ir(t.id), style: { display: "flex", alignItems: "center", padding: "12px 14px", border: "none", background: "transparent", color: on ? T.ink : T.inkSoft, fontSize: "14px", fontWeight: 700, fontFamily: F.body, borderBottom: `3px solid ${on ? T.brand : "transparent"}`, marginBottom: "-1px", cursor: "pointer" } }, t.label); }))),
       React.createElement("main", { style: { maxWidth: "1280px", margin: "0 auto", padding: "24px 28px 60px" } },
         Comp ? React.createElement(Comp, { key: tab, T, F, flota: flota || [] })
           : React.createElement("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "40px 28px", textAlign: "center", color: T.inkSoft } }, "No se pudo cargar esta pesta\xF1a. Recarga la p\xE1gina (F5).")));
@@ -2766,7 +2779,7 @@ const inicioOT =
     return React.createElement("div", { style: { minHeight: "100vh", background: T.bg, color: T.ink, fontFamily: F.body } },
       React.createElement("header", { style: { background: T.surface, borderBottom: `1px solid ${T.border}`, padding: "14px 28px" } },
         React.createElement("div", { style: { maxWidth: "1280px", margin: "0 auto", display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" } },
-          React.createElement("img", { src: theme === "dark" ? "logo-acllar-dark.png" : "logo-acllar.png", alt: "AC\xB7LLAR", style: { height: "38px", width: "auto", display: "block" } }),
+          React.createElement("img", { src: theme === "dark" ? "logo-acllar-claim-dark.svg" : "logo-acllar-claim.svg", alt: "AC\xB7LLAR", style: { height: "38px", width: "auto", display: "block" } }),
           React.createElement("div", { style: { fontFamily: F.display, fontWeight: 800, fontSize: "18px" } }, "Taller"),
           React.createElement("div", { style: { flex: 1 } }),
           React.createElement("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, C.usuario ? C.usuario() : ""),
@@ -2805,12 +2818,12 @@ const inicioOT =
           padding: "12px 14px",
           border: "none",
           background: "transparent",
-          color: disabled ? T.inkFaint : isActive ? T.rust : T.inkSoft,
+          color: disabled ? T.inkFaint : isActive ? T.ink : T.inkSoft,
           cursor: disabled ? "not-allowed" : "pointer",
           fontSize: "14px",
           fontWeight: isActive ? 700 : 500,
           fontFamily: F.body,
-          borderBottom: `2.5px solid ${isActive ? T.rust : "transparent"}`,
+          borderBottom: `3px solid ${isActive ? T.brand : "transparent"}`,
           marginBottom: "-1px",
           opacity: disabled ? 0.5 : 1,
           whiteSpace: "nowrap",
@@ -2927,7 +2940,7 @@ const inicioOT =
     try {
       let el = document.getElementById("acllar-aviso-atajo");
       if (!el) { el = document.createElement("div"); el.id = "acllar-aviso-atajo"; el.setAttribute("role", "status"); document.body.appendChild(el); }
-      Object.assign(el.style, { position: "fixed", left: "50%", bottom: "26px", transform: "translateX(-50%)", zIndex: 9990, background: T.ink, color: T.bg, padding: "9px 16px", borderRadius: "999px", font: "700 13px Manrope, system-ui, sans-serif", boxShadow: "0 8px 24px rgba(15,27,46,.25)", transition: "opacity .2s", opacity: "1", pointerEvents: "none" });
+      Object.assign(el.style, { position: "fixed", left: "50%", bottom: "26px", transform: "translateX(-50%)", zIndex: 9990, background: T.ink, color: T.bg, padding: "9px 16px", borderRadius: "999px", font: "700 13px Arial, Helvetica, sans-serif", boxShadow: "0 8px 24px rgba(15,27,46,.25)", transition: "opacity .2s", opacity: "1", pointerEvents: "none" });
       el.textContent = "⌨ " + texto;
       clearTimeout(el._t); el._t = setTimeout(() => { el.style.opacity = "0"; }, 2200);
     } catch (e) {}
@@ -3187,30 +3200,35 @@ const inicioOT =
       cuentas && React.createElement(CuentasModal, { onClose: () => setCuentas(false) }),
       atajos && React.createElement(AtajosModal, { onClose: () => setAtajosOpen(false) }));
   }
-  const Header = ({ onBackup, onImport, lastBackupAt, backupReminder, onDismissReminder, onToggleWatch, watchStatus, theme, onToggleTheme }) => /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("header", { style: { background: T.bg, padding: "20px 28px 18px" } }, /* @__PURE__ */ React.createElement("div", { style: {
+  // Barra superior en gris pizarra corporativo, con el logo naranja: se pinta con una paleta oscura propia
+  // (lo de dentro lee T al crearse; los componentes hijos, como la rueda de sesión, siguen con la paleta normal).
+  const T_BARRA = { ...T_DARK, bg: "#37424A", bgAlt: "#3F4B54", surface: "#46525B", border: "#56626B", borderHi: "#66727B", ink: "#FFFFFF", inkSoft: "#D3D8DB", inkFaint: "#AEB6BB" };
+  const Header = (props) => { const prev = T; T = T_BARRA; try { return HeaderBarra(props); } finally { T = prev; } };
+  const HeaderBarra = ({ onBackup, onImport, lastBackupAt, backupReminder, onDismissReminder, onToggleWatch, watchStatus, theme, onToggleTheme }) => /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("header", { style: { background: theme === "dark" ? "#14181B" : T.bg, padding: "12px 28px" } }, /* @__PURE__ */ React.createElement("div", { style: {
     maxWidth: "1280px",
     margin: "0 auto",
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
     gap: "20px"
-  } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "16px" } }, /* @__PURE__ */ React.createElement("img", { src: theme === "dark" ? "logo-acllar-dark.png" : "logo-acllar.png", alt: "AC\xB7LLAR", style: { height: "42px", width: "auto", display: "block", flexShrink: 0 } }), /* @__PURE__ */ React.createElement("div", { style: { width: "1px", alignSelf: "stretch", background: T.border, margin: "2px 0" } }), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", { style: {
+  } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "16px" } }, /* @__PURE__ */ React.createElement("img", { src: "logo-acllar.svg", alt: "AC\xB7LLAR", style: { height: "30px", width: "auto", display: "block", flexShrink: 0 } }), /* @__PURE__ */ React.createElement("div", { style: { width: "1px", alignSelf: "stretch", background: T.border, margin: "2px 0" } }), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", { style: {
     margin: 0,
     fontFamily: F.display,
-    fontSize: "22px",
+    fontSize: "15px",
     fontWeight: 700,
-    letterSpacing: "-0.025em",
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
     color: T.ink,
     lineHeight: 1
   } }, "Cockpit"), /* @__PURE__ */ React.createElement("div", { style: {
     fontSize: "10px",
     textTransform: "uppercase",
-    letterSpacing: "0.18em",
+    letterSpacing: "0.16em",
     color: T.inkFaint,
     fontWeight: 600,
     marginTop: "4px",
     fontFamily: F.body
-  } }, "Gesti\xF3n de flota"))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "10px" } }, onToggleTheme && /* @__PURE__ */ React.createElement("button", { onClick: onToggleTheme, title: theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro", "aria-label": "Cambiar tema", style: { cursor: "pointer", fontSize: "15px", lineHeight: 1, color: T.inkSoft, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "7px 10px" } }, theme === "dark" ? "☀️" : "\u{1F319}"), React.createElement(HqStatus, null), false && React.createElement("div", { style: { fontSize: "11px", color: T.inkSoft, textAlign: "right", lineHeight: 1.3, marginRight: "4px" } }, /* @__PURE__ */ React.createElement("div", { style: {
+  } }, "Gesti\xF3n de flota y taller"))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "10px" } }, onToggleTheme && /* @__PURE__ */ React.createElement("button", { onClick: onToggleTheme, title: theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro", "aria-label": "Cambiar tema", style: { cursor: "pointer", fontSize: "15px", lineHeight: 1, color: T.inkSoft, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "7px 10px" } }, theme === "dark" ? "☀️" : "\u{1F319}"), React.createElement(HqStatus, null), false && React.createElement("div", { style: { fontSize: "11px", color: T.inkSoft, textAlign: "right", lineHeight: 1.3, marginRight: "4px" } }, /* @__PURE__ */ React.createElement("div", { style: {
     fontSize: "9px",
     textTransform: "uppercase",
     letterSpacing: "0.12em",
@@ -4223,9 +4241,9 @@ Los da\xF1os no se eliminan ni se marcan como reparados \u2014 quedan registrado
         onMouseEnter: () => setHover(true),
         onMouseLeave: () => setHover(false),
         style: {
-          background: active ? activeBg || T.ink : hover ? T.bgAlt : "transparent",
+          background: active ? activeBg || T.rust : hover ? T.bgAlt : "transparent",
           color: active ? "#FFFFFF" : T.inkSoft,
-          border: `1px solid ${active ? activeBg || T.ink : T.border}`,
+          border: `1px solid ${active ? activeBg || T.rust : T.border}`,
           padding: "4px 11px",
           borderRadius: "999px",
           fontSize: "11.5px",
@@ -8946,7 +8964,7 @@ console.log("RESET PIEZA FORM");
       return /* @__PURE__ */ React.createElement("div", { key: h.id || i, style: { border: "1px solid #e5e7eb", borderRadius: 8, padding: "10px 14px", marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 13 } }, "AC ", highlightMatch(h.vehicle?.ac || "\u2014", searchQuery), " \xB7 ", highlightMatch(h.vehicle?.matricula || "sin matr\xEDcula", searchQuery)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#6b7280", marginTop: 2 } }, highlightMatch(h.fecha, searchQuery), " \xB7 ", highlightMatch(h.vehicle?.marca || "", searchQuery), h.emittedAt ? " \xB7 Emitido: " + new Date(h.emittedAt).toLocaleDateString("es-ES") : "", h.id ? /* @__PURE__ */ React.createElement("span", { style: { marginLeft: 8, color: "#9ca3af" } }, "ID: ", h.id) : null), (matchedPiezas.length > 0 || matchedExtras.length > 0) && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 5, display: "flex", flexWrap: "wrap", gap: 4 } }, matchedPiezas.map((r, j) => /* @__PURE__ */ React.createElement("span", { key: j, style: { background: "#dbeafe", color: "#1d4ed8", fontSize: 10, padding: "2px 7px", borderRadius: 6 } }, "\u{1F527} ", highlightMatch(r.pieza, searchQuery))), matchedExtras.map((x, j) => /* @__PURE__ */ React.createElement("span", { key: j, style: { background: "#f3e8ff", color: "#7c3aed", fontSize: 10, padding: "2px 7px", borderRadius: 6 } }, "\u{1F4E6} ", highlightMatch(x.descripcion, searchQuery))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 800, color: "#0F1B2E", fontSize: 15 } }, fmt(docGrandTotal(h))), /* @__PURE__ */ React.createElement("button", { onClick: () => setHistorialView(sanitizeDoc(h)), style: { background: "#0F1B2E", color: "white", border: "none", padding: "6px 12px", borderRadius: 7, cursor: "pointer", fontSize: 11, fontWeight: 700 } }, "Ver"), /* @__PURE__ */ React.createElement("button", { onClick: () => setConfirmDeleteIdx(realIdx), style: { background: "none", border: "1px solid #fca5a5", color: "#dc2626", padding: "6px 10px", borderRadius: 7, cursor: "pointer", fontSize: 11 } }, "\u{1F5D1}\uFE0F"))), confirmDeleteIdx === realIdx && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, background: "#fff1f2", border: "1px solid #fca5a5", borderRadius: 8, padding: "10px 12px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#991b1b", fontWeight: 600, marginBottom: 8 } }, "\u26A0\uFE0F \xBFEliminar este presupuesto del historial?"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("button", { onClick: handleDeleteHistoryConfirm, style: { background: "#dc2626", color: "white", border: "none", padding: "7px 16px", borderRadius: 7, cursor: "pointer", fontSize: 12, fontWeight: 700 } }, "S\xED, eliminar"), /* @__PURE__ */ React.createElement("button", { onClick: () => setConfirmDeleteIdx(null), style: { background: "#f3f4f6", border: "none", padding: "7px 12px", borderRadius: 7, cursor: "pointer", fontSize: 12 } }, "Cancelar"))));
     })))));
   }
-  const STAT_PALETTE = ["#3B5BFF", "#1E4D2E", "#B45309", "#7c3aed", "#0891b2", "#475569", "#dc2626", "#0f766e", "#6b7280", "#854d0e"];
+  const STAT_PALETTE = ["#E98300", "#1E4D2E", "#B45309", "#7c3aed", "#0891b2", "#475569", "#dc2626", "#0f766e", "#6b7280", "#854d0e"];
   const StatPanel = ({ title, subtitle, children, span }) => /* @__PURE__ */ React.createElement("div", { style: {
     background: T.surface,
     border: `1px solid ${T.border}`,
@@ -10878,7 +10896,7 @@ const findHqReservaActual = async (vehicleId) => {
       <div>${legend}</div>
     </div>`;
     };
-    const barsSVG = (rows, color = "#3B5BFF") => {
+    const barsSVG = (rows, color = "#E98300") => {
       if (!rows.length) return '<div style="font-size:12px;color:#999;font-style:italic;padding:10px 0">Sin datos esta semana</div>';
       const max = Math.max(...rows.map((r) => r[1]));
       return '<div style="display:flex;flex-direction:column;gap:6px">' + rows.map(([label, val]) => {
@@ -12357,7 +12375,7 @@ const findHqReservaActual = async (vehicleId) => {
       fontWeight: 700,
       borderRadius: "12px",
       border: "none",
-      background: "#3B5BFF",
+      background: T.rust,
       color: "#fff",
       cursor: "pointer"
     }, title: "Informe semanal financiero: KPIs Valencia, comparativa 3 sedes, evoluci\xF3n mensual vs 2025, tiempos operativos, acumulado desde 18/05/2026" }, "\uD83D\uDCC4 Informe SEMANAL"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: "10px" } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setReportOpen(false), style: {
@@ -12632,7 +12650,7 @@ const parseOTDateTime = (value) => {
         padding: "2px 7px",
         borderRadius: "10px",
         color: "#fff",
-        background: enAlq ? "#0891b2" : "#3B5BFF"
+        background: enAlq ? "#0891b2" : T.rust
       } }, r.label || (enAlq ? "EN ALQUILER" : "SALIDAS DE LA SEMANA")), /* @__PURE__ */ React.createElement("span", { style: { color: T.ink, fontWeight: 600 } }, r.applied, " reservas", r.vehiculos ? ` \xB7 ${r.vehiculos} veh\xEDculos` : ""), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", color: T.inkFaint, fontSize: "10.5px" } }, hora));
     }))))), stage === "preview" && parsed && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: "10px", marginBottom: "16px", flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "#D7EFDA", color: "#1F4D2E", borderRadius: "12px", padding: "8px 14px", fontSize: "14px", fontWeight: 700 } }, parsed.totalValid, " reservas v\xE1lidas"), /* @__PURE__ */ React.createElement("div", { style: { background: T.bgAlt, color: T.inkSoft, borderRadius: "12px", padding: "8px 14px", fontSize: "14px" } }, parsed.totalIgnored, " ignoradas"), /* @__PURE__ */ React.createElement("div", { style: { background: T.bgAlt, color: T.inkSoft, borderRadius: "12px", padding: "8px 14px", fontSize: "14px" } }, Object.keys(parsed.byVehicle).length, " veh\xEDculos")), parsed.unknownVehicles.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { marginBottom: "14px", padding: "10px 14px", background: "#FEF3C7", color: "#92400E", borderRadius: "12px", fontSize: "13px" } }, "\u26A0 ", parsed.unknownVehicles.length, " veh\xEDculo(s) del Excel no est\xE1n en tu flota: ", parsed.unknownVehicles.join(", "), ". Se importar\xE1n igual pero revis\xE1 que el AC ID coincida."), /* @__PURE__ */ React.createElement("div", { style: { maxHeight: "380px", overflowY: "auto", border: `1px solid ${T.border}`, borderRadius: "12px" } }, /* @__PURE__ */ React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: "13px" } }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { style: { background: T.bgAlt, position: "sticky", top: 0 } }, /* @__PURE__ */ React.createElement("th", { style: { padding: "8px 10px", textAlign: "left", fontSize: "10px", textTransform: "uppercase", color: T.inkSoft } }, "Veh\xEDculo"), /* @__PURE__ */ React.createElement("th", { style: { padding: "8px 10px", textAlign: "left", fontSize: "10px", textTransform: "uppercase", color: T.inkSoft } }, "Estado"), /* @__PURE__ */ React.createElement("th", { style: { padding: "8px 10px", textAlign: "left", fontSize: "10px", textTransform: "uppercase", color: T.inkSoft } }, "Salida"), /* @__PURE__ */ React.createElement("th", { style: { padding: "8px 10px", textAlign: "left", fontSize: "10px", textTransform: "uppercase", color: T.inkSoft } }, "Devoluci\xF3n"))), /* @__PURE__ */ React.createElement("tbody", null, Object.entries(parsed.byVehicle).sort((a, b) => a[0].localeCompare(b[0], void 0, { numeric: true })).flatMap(
       ([ac, res]) => res.map((r, i) => /* @__PURE__ */ React.createElement("tr", { key: ac + i, style: { borderTop: `1px solid ${T.border}` } }, /* @__PURE__ */ React.createElement("td", { style: { padding: "7px 10px", fontFamily: F.mono, fontWeight: 700, color: T.rust } }, i === 0 ? ac : ""), /* @__PURE__ */ React.createElement("td", { style: { padding: "7px 10px" } }, /* @__PURE__ */ React.createElement("span", { style: {

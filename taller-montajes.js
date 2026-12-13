@@ -475,8 +475,9 @@
       tr { break-inside: avoid; } .c { width: 34px; text-align: center; } .obs { width: 42%; } .b { display: inline-block; width: 12px; height: 12px; border: 1.3px solid #111; text-align: center; line-height: 11px; font-weight: 700; }
       tr.d td { background: #f6f6f6; font-size: 10px; } tr.d td.op { white-space: nowrap; } .det { font-size: 9.5px; color: #333; margin-top: 1px; } .fot img { height: 62px; margin: 3px 4px 0 0; border: 1px solid #bbb; border-radius: 2px; }
       @media screen { body { padding: 12mm 10mm; } } .pie { margin-top: 10px; font-size: 9.5px; color: #555; }
+      .cab .logo{height:34px;width:auto;margin-right:14px;align-self:center} .cab > div:first-of-type{flex:1}
     </style></head><body>
-      <div class="cab"><div><h1>Hoja de revisión · vehículo de ocasión ${e(m.numero)}</h1><div class="dat">${e(v.modelo || "")} · Matrícula <b>${e(v.matricula || "—")}</b> · ${e(v.flota || "")}${m.km ? " · " + Number(m.km).toLocaleString("es-ES") + " km" : ""}<br>Bastidor ${e(v.bastidor || "—")}</div></div>
+      <div class="cab"><img class="logo" src="${e(new URL("logo-acllar-claim.svg", location.href).href)}" alt="AC·LLAR"><div><h1>Hoja de revisión · vehículo de ocasión ${e(m.numero)}</h1><div class="dat">${e(v.modelo || "")} · Matrícula <b>${e(v.matricula || "—")}</b> · ${e(v.flota || "")}${m.km ? " · " + Number(m.km).toLocaleString("es-ES") + " km" : ""}<br>Bastidor ${e(v.bastidor || "—")}</div></div>
         <div class="dat" style="text-align:right">Impreso el ${e(fFecha(hoyISO()))}<br>Revisados ${revisadosVO(filas, xs)} de ${CHECK_VO_N}</div></div>
       <div class="fir"><span>Mecánico:</span><span>Fecha:</span><span>Firma:</span></div>
       <div style="font-size:10px;margin-bottom:4px">Marca OK, Daño o N/A en cada elemento. En los daños ya registrados (fondo gris), marca si está reparado, si ya no está o si se vende así. Lo que encuentres de más, escríbelo en «Qué le pasa» o en «Otros».</div>
