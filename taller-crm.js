@@ -1164,7 +1164,7 @@
   // Peritaje / seguro: un solo presupuesto y una sola factura; lo que cambia es quién paga:
   // el cliente la franquicia y el seguro el resto. Cada parte se marca como pagada por separado.
   const esPeritaje = (caso) => tiposDe(caso.tipo).includes("peritaje");
-  function SeguroCaso({ T, caso, total, totalDe, partes = [], marcarPagadoExtra, guardar, guardando }) {
+  function SeguroCaso({ T, caso, total, totalDe, partes = [], marcarPagadoExtra, guardarPago, guardar, guardando }) {
     const I = inp(T);
     const ini = () => ({ seguro_aseguradora: caso.seguro_aseguradora || "", seguro_siniestro: caso.seguro_siniestro || "", seguro_perito: caso.seguro_perito || "", franquicia: caso.franquicia == null ? "" : String(caso.franquicia).replace(".", ",") });
     const [d, setD] = useState(ini); useEffect(() => { setD(ini()); }, [caso.id, caso.updated_at]);
@@ -1187,8 +1187,8 @@
         : h("button", { "data-crm-seg-extra-pagar": p.no, disabled: guardando, onClick: () => marcarPagadoExtra(p.i, true), style: btn(T, "s") }, "Marcar pagado")));
     const pago = (k, l, importe) => h(Row, { T, k: l }, h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" } },
       importe != null ? h("b", null, eur(importe)) : null,
-      caso[k] ? h("button", { "data-crm-seg-pagado": k, title: "Pulsa para quitar la marca", onClick: () => guardar({ [k]: null }, "Marca de pago quitada."), style: { border: "none", background: "transparent", cursor: "pointer", padding: 0 } }, h(Chip, { c: "verde" }, `✓ Pagado ${fFecha(caso[k])}`))
-        : h("button", { "data-crm-seg-pagar": k, disabled: guardando, onClick: () => guardar({ [k]: NOW }, "Pago apuntado."), style: btn(T, "s") }, "Marcar pagado")));
+      caso[k] ? h("button", { "data-crm-seg-pagado": k, title: "Pulsa para quitar la marca", onClick: () => (guardarPago || guardar)({ [k]: null }, "Marca de pago quitada.", true), style: { border: "none", background: "transparent", cursor: "pointer", padding: 0 } }, h(Chip, { c: "verde" }, `✓ Pagado ${fFecha(caso[k])}`))
+        : h("button", { "data-crm-seg-pagar": k, disabled: guardando, onClick: () => (guardarPago || guardar)({ [k]: new Date().toISOString() }, "Pago apuntado."), style: btn(T, "s") }, "Marcar pagado")));
     return h(Box, { T, tone: "azul" }, h(Lbl, { T }, "Seguro · peritaje"),
       h("div", { "data-crm-seguro": "1", style: { display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: { display: "grid", gridTemplateColumns: "1.2fr 1fr 1.2fr", gap: "8px" } },
@@ -1577,7 +1577,39 @@
     const peri = esPeritaje(caso);
     const pagaDe = (x) => x.paga || (x.aparte ? "cliente" : "seguro");
     const cambiarPaga = (i, v) => guardar({ docs_extra: extras.map((y, j) => (j === i ? { ...y, paga: v } : y)) }, `${txtDoc(extras[i])}: lo paga ${v === "cliente" ? "el cliente" : "el seguro"}.`);
-    const marcarPagadoExtra = (i, v) => guardar({ docs_extra: extras.map((y, j) => { if (j !== i) return y; const n = { ...y }; if (v) n.pagado_at = new Date().toISOString(); else delete n.pagado_at; return n; }) }, v ? `${txtDoc(extras[i])}: pago apuntado.` : `${txtDoc(extras[i])}: marca de pago quitada.`);
+    // Reparto del pago en casos de seguro: parte del cliente (franquicia + lo añadido que paga él) y parte del seguro.
+    // «Pago completado» solo cuando las dos están pagadas.
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const reparto = (c = caso, ex = extras) => {
+      const doc = pedido || oferta;
+      const principal = fac && fac.importe_iva != null ? Number(fac.importe_iva) : doc && doc.importe_iva != null ? Number(doc.importe_iva) : null;
+      const partes = ex.map((x, i) => { const f = x.factura ? facsExtra[norm(x.factura)] : null, d0 = bcDe("pedido", x.pedido) || bcDe("oferta", x.oferta);
+        return { i, no: txtDoc(x), paga: pagaDe(x), aparte: !!x.aparte, imp: f && f.importe_iva != null ? Number(f.importe_iva) : d0 && d0.importe_iva != null ? Number(d0.importe_iva) : null, cobradaBC: !!(f && f.cobrada), pagado_at: x.pagado_at || null }; });
+      const fr = c.franquicia == null ? 0 : Number(c.franquicia);
+      const cli = partes.filter((x) => x.paga === "cliente");
+      const segExtra = partes.filter((x) => x.paga === "seguro" && x.imp != null).reduce((a, x) => a + x.imp, 0);
+      const seguro = principal == null ? null : r2(principal + segExtra - fr);
+      const cliente = r2(fr + cli.reduce((a, x) => a + (x.imp || 0), 0));
+      const total = principal == null ? null : r2(principal + partes.reduce((a, x) => a + (x.imp || 0), 0));
+      const tieneCli = fr > 0 || cli.length > 0;
+      const cliPagado = (fr <= 0 || !!c.franquicia_pagada_at) && cli.every((x) => x.cobradaBC || x.pagado_at);
+      return { principal, partes, seguro, cliente, total, tieneCli, cliPagado, segPagado: !!c.seguro_pagado_at };
+    };
+    const guardarPago = (p, texto, quitando) => {
+      if (peri) { const R = reparto({ ...caso, ...p }, p.docs_extra || extras);
+        if (R.cliPagado && R.segPagado) { if (!caso.pagado_at) { p = { ...p, pagado_at: new Date().toISOString(), saldo_pagado: R.total }; texto += " Pago completado: cliente y seguro pagados."; } }
+        else if (quitando && caso.pagado_at) p = { ...p, pagado_at: null, saldo_pagado: null }; }
+      return guardar(p, texto);
+    };
+    const marcarParte = (quien, v) => {
+      const t = new Date().toISOString(), R = reparto(), p = {};
+      if (quien === "cliente") {
+        if (caso.franquicia != null && Number(caso.franquicia) > 0) p.franquicia_pagada_at = v ? caso.franquicia_pagada_at || t : null;
+        if (extras.some((x) => pagaDe(x) === "cliente")) p.docs_extra = extras.map((x) => { if (pagaDe(x) !== "cliente") return x; const n = { ...x }; if (v) n.pagado_at = n.pagado_at || t; else delete n.pagado_at; return n; });
+      } else p.seguro_pagado_at = v ? t : null;
+      return guardarPago(p, v ? (quien === "cliente" ? `El cliente ha pagado su parte (${eur(R.cliente)}).` : `El seguro ha pagado (${R.seguro != null ? eur(R.seguro) : "su parte"}).`) : (quien === "cliente" ? "Quitada la marca de pago del cliente." : "Quitada la marca de pago del seguro."), !v);
+    };
+    const marcarPagadoExtra = (i, v) => guardarPago({ docs_extra: extras.map((y, j) => { if (j !== i) return y; const n = { ...y }; if (v) n.pagado_at = new Date().toISOString(); else delete n.pagado_at; return n; }) }, v ? `${txtDoc(extras[i])}: pago apuntado.` : `${txtDoc(extras[i])}: marca de pago quitada.`, !v);
     const mono = (t) => h("span", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "13px" } }, t);
     const extrasBox = () => !multi ? null : h("div", { "data-crm-docs-extra": String(extras.length) },
       extras.map((x, i) => { const of = bcDe("oferta", x.oferta), pe = bcDe("pedido", x.pedido), f = x.factura ? facsExtra[norm(x.factura)] : null, doc = pe || of;
@@ -1679,9 +1711,8 @@
           msg ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: /^No se|no lo aceptó/.test(msg) ? T.danger : T.ok } }, msg) : null),
 
         esPeritaje(caso) ? (() => { const doc = pedido || oferta; const total = fac && fac.importe_iva != null ? Number(fac.importe_iva) : doc && doc.importe_iva != null ? Number(doc.importe_iva) : null;
-          const partes = extras.map((x, i) => { const f = x.factura ? facsExtra[norm(x.factura)] : null, d0 = bcDe("pedido", x.pedido) || bcDe("oferta", x.oferta);
-            return { i, no: txtDoc(x), paga: pagaDe(x), aparte: !!x.aparte, imp: f && f.importe_iva != null ? Number(f.importe_iva) : d0 && d0.importe_iva != null ? Number(d0.importe_iva) : null, cobradaBC: !!(f && f.cobrada), pagado_at: x.pagado_at || null }; });
-          return h(SeguroCaso, { T, caso, total, totalDe: fac ? "factura " + fac.no : doc ? (pedido ? "pedido " : "oferta ") + doc.no : "", partes, marcarPagadoExtra, guardar, guardando }); })() : null,
+          const partes = reparto().partes;
+          return h(SeguroCaso, { T, caso, total, totalDe: fac ? "factura " + fac.no : doc ? (pedido ? "pedido " : "oferta ") + doc.no : "", partes, marcarPagadoExtra, guardarPago, guardar, guardando }); })() : null,
         h(ExpedientesCaso, { T, caso, onPasar: pasar, pasando, onSaved }),
         h(CasoFotos, { T, caso }),
         h(Bitacora, { T, caso_id: caso.id, cliente_id: caso.cliente_id, recargar: caso.updated_at }),
@@ -1721,6 +1752,14 @@
           (() => { // Lo que falta: total del pedido de servicio (o de la oferta si aún no hay pedido) menos la señal que se está escribiendo
             const doc = pedido || oferta; const total = multi ? totalCaso : fac && fac.importe_iva != null ? Number(fac.importe_iva) : doc && doc.importe_iva != null ? Number(doc.importe_iva) : null;
             const txt = String(d.senal_importe ?? "").trim(); const senal = txt === "" ? null : Number(txt.replace(/\./g, (m, i, t) => (t.includes(",") ? "" : m)).replace(",", "."));
+            if (peri && !verSenal) { if (caso.pagado_at) return null; const R = reparto();
+              const parte = (k, l, imp, ok, extra) => h("div", { "data-crm-parte": k + ":" + (ok ? "pagado" : "pendiente"), style: { flex: "1 1 180px", padding: "9px 12px", borderRadius: "10px", textAlign: "center", fontWeight: 800, fontSize: "14.5px",
+                  background: ok ? "#DCFCE7" : "#FEF3C7", color: ok ? "#166534" : "#92400E", border: `1px solid ${ok ? "#4ADE80" : "#F59E0B"}` } },
+                `${ok ? "✓ " : ""}${l}: ${imp != null ? eur(imp) : "—"}`, h("div", { style: { fontSize: "11.5px", fontWeight: 600, marginTop: "2px" } }, ok ? "pagado" : extra || "pendiente"));
+              return h("div", { "data-crm-reparto": "1", style: { display: "flex", gap: "8px", flexWrap: "wrap", margin: "6px 0 2px" } },
+                R.tieneCli ? parte("cliente", "Cliente", R.cliente, R.cliPagado) : null,
+                parte("seguro", `Seguro${caso.seguro_aseguradora ? " · " + caso.seguro_aseguradora : ""}`, R.seguro, R.segPagado, "pendiente · al terminar la reparación"));
+            }
             if (total == null) return h("div", { "data-senal-resta": "sin", style: { fontSize: "12px", color: T.inkSoft, textAlign: "right", padding: "4px 0" } }, "Vincula el pedido de servicio para ver lo que falta por pagar.");
             const sn = senal == null || isNaN(senal) ? null : senal;
             const resta = sn == null && !favor ? null : Math.round((total - (sn || 0) - favor) * 100) / 100;
@@ -1746,6 +1785,16 @@
               h("div", { "data-crm-pagado-ok": "1", style: { margin: "6px 0 2px", padding: "9px 12px", borderRadius: "10px", background: "#DCFCE7", border: "1px solid #4ADE80", color: "#166534", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
                 h("span", { style: { fontWeight: 800, fontSize: "15px" } }, "✓ PAGO COMPLETADO", total != null ? h("span", { style: { fontWeight: 600, fontSize: "12px", marginLeft: "8px" } }, `total ${eur(total)}`) : null),
                 h("button", { "data-crm-pagado-deshacer": "1", disabled: guardando, onClick: () => { if (window.confirm("¿Quitar la marca de pago completado? Queda en el historial.")) guardar({ pagado_at: null, saldo_pagado: null }, "Se quita la marca de pago completado."); }, style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Deshacer")));
+            if (peri && !verSenal) { const R = reparto();
+              const boton = (k, l, ok) => ok ? h("button", { key: k, "data-crm-parte-quitar": k, disabled: guardando, title: "Pulsa para quitar la marca", onClick: () => { if (window.confirm(`¿Quitar la marca de pago ${k === "cliente" ? "del cliente" : "del seguro"}?`)) marcarParte(k, false); },
+                  style: { ...btn(T, "s"), flex: "1 1 200px", borderColor: "#4ADE80", color: "#166534", fontWeight: 800 } }, `✓ ${k === "cliente" ? "Cliente pagado" : "Seguro pagado"} · quitar`)
+                : h("button", { key: k, "data-crm-parte-pagar": k, disabled: guardando, onClick: () => { if (window.confirm(`¿Confirmas que ${l}?`)) marcarParte(k, true); },
+                  style: { ...btn(T, "s"), flex: "1 1 200px", borderColor: "#4ADE80", color: "#166534", fontWeight: 800 } }, `✓ ${l[0].toUpperCase() + l.slice(1)}`);
+              return h("div", { "data-crm-pago-partes": "1", style: { display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "8px" } },
+                R.tieneCli ? boton("cliente", `el cliente ha pagado su parte (${eur(R.cliente)})`, R.cliPagado) : null,
+                boton("seguro", `el seguro ha pagado (${R.seguro != null ? eur(R.seguro) : "su parte"})`, R.segPagado),
+                R.tieneCli && R.cliPagado && !R.segPagado ? h("div", { style: { flexBasis: "100%", fontSize: "12.5px", color: T.inkSoft, textAlign: "center" } }, "Cliente pagado · falta el seguro") : null);
+            }
             const favorApl = total != null && favor ? Math.min(favor, Math.max(0, total - (senal || 0))) : 0;
             const saldo = total != null ? Math.max(0, Math.round((total - (senal || 0) - favorApl) * 100) / 100) : null;
             return h("button", { "data-crm-pago-completado": "1", disabled: guardando, onClick: () => {
