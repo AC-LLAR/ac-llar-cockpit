@@ -666,9 +666,25 @@
     return mejor;
   }
   // Accesorios que se facturan aparte: el comercial indica en qué pedido de servicio de BC están, para montarlos en este vehículo
-  function PedidoAccesorios({ T, m, upd, trab }) {
+  // Al guardar el número (y con «Actualizar desde el pedido») se leen sus líneas en BC (solo lectura) y se añaden como
+  // accesorios a montar los productos que falten; además, el servidor lo revisa solo cada 10 minutos. Nunca se borra nada.
+  function PedidoAccesorios({ T, m, upd, trab, recargar }) {
     const I = inp(T); const [txt, setTxt] = useState(m.pedido_servicio_bc || ""); const [doc, setDoc] = useState(undefined);
-    useEffect(() => { setTxt(m.pedido_servicio_bc || ""); }, [m.id, m.pedido_servicio_bc]);
+    const [leyendo, setLeyendo] = useState(false); const [res, setRes] = useState("");
+    useEffect(() => { setTxt(m.pedido_servicio_bc || ""); setRes(""); }, [m.id, m.pedido_servicio_bc]);
+    const traer = async () => {
+      setLeyendo(true); setRes("");
+      try {
+        const { data, error } = await sb().functions.invoke("bc-pedido-accesorios", { body: { montaje_id: m.id } });
+        const r = ((data && data.resultado) || [])[0];
+        if (error || !data || data.ok === false || (r && r.error)) setRes("No se pudo leer el pedido en BC. Prueba de nuevo en un rato.");
+        else if (!r || !r.lineas) setRes("El pedido no tiene productos en BC (o ya se facturó).");
+        else setRes(r.extras ? `${r.extras} accesorio${r.extras > 1 ? "s" : ""} añadido${r.extras > 1 ? "s" : ""} desde el pedido.` : "Al día: no hay accesorios nuevos en el pedido.");
+        if (r && r.extras && recargar) await recargar();
+      } catch (e) { setRes("No se pudo leer el pedido en BC."); }
+      setLeyendo(false);
+    };
+    const guardar = async (v) => { const ok = await upd({ pedido_servicio_bc: v || null }, v ? `Accesorios: pedido de servicio ${v}.` : "Pedido de servicio quitado."); if (ok && v) await traer(); };
     useEffect(() => { let vivo = true; setDoc(undefined); if (!m.pedido_servicio_bc) return;
       sb().from("bc_servicio").select("tipo,no,estado,cliente_nombre,importe_iva,activo").eq("no", m.pedido_servicio_bc).limit(1).then(({ data }) => { if (vivo) setDoc((data || [])[0] || null); });
       return () => { vivo = false; }; }, [m.pedido_servicio_bc]);
@@ -676,10 +692,12 @@
     return h("div", { "data-vn-pedido-acc": m.pedido_servicio_bc || "", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "13.5px" } },
       h("span", { style: { color: T.inkSoft } }, "Accesorios en pedido de servicio:"),
       h("input", { "aria-label": "Pedido de servicio de los accesorios", value: txt, onChange: (e) => setTxt(e.target.value), placeholder: "p. ej. PSERV26-0495", style: { ...I, width: "170px", padding: "6px 9px", fontFamily: "'JetBrains Mono', monospace", textTransform: "uppercase" } }),
-      cambia ? h("button", { "data-vn-pedido-acc-ok": "1", disabled: trab, onClick: () => upd({ pedido_servicio_bc: v || null }, v ? `Accesorios: pedido de servicio ${v}.` : "Pedido de servicio quitado."), style: { ...btn(T, "p"), padding: "6px 12px" } }, "Guardar") : null,
+      cambia ? h("button", { "data-vn-pedido-acc-ok": "1", disabled: trab || leyendo, onClick: () => guardar(v), style: { ...btn(T, "p"), padding: "6px 12px" } }, "Guardar") : null,
+      !cambia && m.pedido_servicio_bc ? h("button", { "data-vn-pedido-acc-traer": "1", disabled: trab || leyendo, onClick: traer, title: "Lee el pedido en BC y añade los accesorios que falten (también se hace solo cada 10 minutos)", style: { ...btn(T), padding: "6px 12px" } }, leyendo ? "Leyendo BC…" : "↻ Actualizar desde el pedido") : null,
       !cambia && m.pedido_servicio_bc ? (doc === undefined ? h("span", { style: { color: T.inkFaint, fontSize: "12.5px" } }, "Comprobando en BC…")
         : doc ? h("span", { "data-vn-pedido-acc-bc": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, `${doc.tipo === "oferta" ? "Oferta" : "Pedido"} de ${doc.cliente_nombre || "—"}${doc.importe_iva != null ? " · " + eur(doc.importe_iva) + " IVA incl." : ""}${doc.activo === false ? " · ya no está abierto en BC (¿facturado?)" : ""}`)
-        : h(Chip, { c: "ambar" }, "No aparece en BC (revisa el número o espera a la próxima sincronización)")) : null);
+        : h(Chip, { c: "ambar" }, "No aparece en BC (revisa el número o espera a la próxima sincronización)")) : null,
+      res ? h("span", { "data-vn-pedido-acc-res": "1", style: { fontSize: "12.5px", color: T.inkSoft, flexBasis: "100%" } }, res) : null);
   }
   // Horas que se pueden usar un día: [{ mec, a, b, horas }] (las libres de cada mecánico y del día, en horas enteras)
   function opcionesDia(C, k, info, citas) {
@@ -970,7 +988,7 @@
           h(Chip, { c: m.factura_pagada ? "verde" : "ambar" }, m.factura_pagada ? "Pagada en BC" : "Pendiente de pago en BC"),
           m.pedido_venta_bc ? h("span", null, "Pedido ", h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, m.pedido_venta_bc)) : null)
           : vo && !m.cliente_id ? null : h("div", { style: { fontSize: "12.5px", color: T.inkFaint } }, "Sin factura de venta de BC todavía: se vinculará sola al registrarse en BC (por el bastidor o la matrícula)."),
-        !vo ? h(PedidoAccesorios, { T, m, upd, trab }) : null,
+        !vo ? h(PedidoAccesorios, { T, m, upd, trab, recargar: async () => { await cargar(); onChanged && onChanged(); } }) : null,
         m.cliente ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px" } }, h("b", null, nombreCli(m.cliente)), h(ChipCli, { c: m.cliente }), U.telsDe(m.cliente).length ? h("span", { style: { color: T.inkSoft } }, U.telsDe(m.cliente).join(" · ")) : null,
           h("button", { onClick: () => irA("clientes", { acllar_crm_abrir_cliente: m.cliente_id }), style: btn(T, "s") }, "Ficha del cliente →")) : null),
       h("div", { style: { padding: "16px 22px 40px", display: "flex", flexDirection: "column", gap: "14px" } },
