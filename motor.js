@@ -2760,12 +2760,13 @@ const inicioOT =
     const [tab, setTab] = useState(() => { try { const x = localStorage.getItem("acllar_taller_tab"); return TABS.some((t) => t.id === x) ? x : "clientes"; } catch (e) { return "clientes"; } });
     const ir = (id) => { if (!TABS.some((t) => t.id === id)) return; setTab(id); try { localStorage.setItem("acllar_taller_tab", id); } catch (e) {} };
     useEffect(() => { const f = (e) => { if (e && e.detail) ir(e.detail); }; window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
+    const ancho = tab === "clientes" ? "1760px" : "1280px"; // CASOS: la lista tiene muchas columnas; se ensancha para verla entera sin desplazar
     const Comp = tab === "garantias" ? window.AcllarGarantias : tab === "montajes" ? window.AcllarMontajes : tab === "ocasion" ? window.AcllarOcasion : tab === "fuera" ? window.AcllarFuera : tab === "calendario" ? window.AcllarCalendario : window.AcllarCRM;
     return React.createElement(React.Fragment, null,
       React.createElement("nav", { style: { background: T.surface, borderTop: `1px solid ${T.border}`, borderBottom: `1px solid ${T.border}`, padding: "0 28px", position: "sticky", top: 0, zIndex: 40 } },
-        React.createElement("div", { role: "tablist", style: { maxWidth: "1280px", margin: "0 auto", display: "flex", gap: "2px", minHeight: "44px", alignItems: "center" } },
+        React.createElement("div", { role: "tablist", style: { maxWidth: ancho, margin: "0 auto", display: "flex", gap: "2px", minHeight: "44px", alignItems: "center" } },
           TABS.map((t) => { const on = t.id === tab; return React.createElement("button", { key: t.id, role: "tab", "aria-selected": on, "data-taller-tab": t.id, onClick: () => ir(t.id), style: { display: "flex", alignItems: "center", padding: "12px 14px", border: "none", background: "transparent", color: on ? T.ink : T.inkSoft, fontSize: "14px", fontWeight: 700, fontFamily: F.body, borderBottom: `3px solid ${on ? T.brand : "transparent"}`, marginBottom: "-1px", cursor: "pointer" } }, t.label); }))),
-      React.createElement("main", { style: { maxWidth: "1280px", margin: "0 auto", padding: "24px 28px 60px" } },
+      React.createElement("main", { style: { maxWidth: ancho, margin: "0 auto", padding: "24px 28px 60px" } },
         Comp ? React.createElement(Comp, { key: tab, T, F, flota: flota || [] })
           : React.createElement("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "40px 28px", textAlign: "center", color: T.inkSoft } }, "No se pudo cargar esta pesta\xF1a. Recarga la p\xE1gina (F5).")));
   };
