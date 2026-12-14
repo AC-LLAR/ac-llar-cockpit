@@ -57,7 +57,7 @@
     notas: "Notas", limpieza_interior_at: "Limpieza interior", limpieza_exterior_at: "Limpieza exterior", limpieza_interior_por: "Limpieza interior por", limpieza_exterior_por: "Limpieza exterior por",
     entregado_at: "Entregado", motivo_cierre: "Motivo", montaje_sin_pagar: "Montaje sin pagar", cliente_id: "Cliente", descripcion: "Descripción", cantidad: "Cantidad", pieza: "Pieza", montado_at: "Montado",
     mecanicos: "Montado por", desmontado_at: "Desmontado", desmontado_por: "Desmontado por", horas_montaje: "Horas de montaje",
-    factura_bc: "Factura de venta BC", pedido_venta_bc: "Pedido de venta BC", factura_fecha: "Fecha de factura", factura_total: "Total factura", factura_pagada: "Factura pagada",
+    factura_bc: "Factura de venta BC", pedido_venta_bc: "Pedido de venta BC", pedido_servicio_bc: "Pedido de servicio (accesorios)", factura_fecha: "Fecha de factura", factura_total: "Total factura", factura_pagada: "Factura pagada",
     de_serie: "De serie", errores_fabrica: "Errores de fábrica", codigo: "Código", bc_linea: "Línea BC" };
   const eur = (n) => (n == null || isNaN(n) ? "—" : Number(n).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €");
   const vehTxt = (v) => { const x = v || {}; return [x.modelo, x.bastidor ? "Bastidor " + normMat(x.bastidor) : null, x.matricula ? normMat(x.matricula) : null].filter(Boolean).join(" · ") || "—"; };
@@ -665,6 +665,22 @@
       if (w >= 60 && (!mejor || w > mejor.min)) mejor = { a, b: e, min: w }; });
     return mejor;
   }
+  // Accesorios que se facturan aparte: el comercial indica en qué pedido de servicio de BC están, para montarlos en este vehículo
+  function PedidoAccesorios({ T, m, upd, trab }) {
+    const I = inp(T); const [txt, setTxt] = useState(m.pedido_servicio_bc || ""); const [doc, setDoc] = useState(undefined);
+    useEffect(() => { setTxt(m.pedido_servicio_bc || ""); }, [m.id, m.pedido_servicio_bc]);
+    useEffect(() => { let vivo = true; setDoc(undefined); if (!m.pedido_servicio_bc) return;
+      sb().from("bc_servicio").select("tipo,no,estado,cliente_nombre,importe_iva,activo").eq("no", m.pedido_servicio_bc).limit(1).then(({ data }) => { if (vivo) setDoc((data || [])[0] || null); });
+      return () => { vivo = false; }; }, [m.pedido_servicio_bc]);
+    const v = txt.trim().toUpperCase().replace(/\s+/g, ""), cambia = (v || null) !== (m.pedido_servicio_bc || null);
+    return h("div", { "data-vn-pedido-acc": m.pedido_servicio_bc || "", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "13.5px" } },
+      h("span", { style: { color: T.inkSoft } }, "Accesorios en pedido de servicio:"),
+      h("input", { "aria-label": "Pedido de servicio de los accesorios", value: txt, onChange: (e) => setTxt(e.target.value), placeholder: "p. ej. PSERV26-0495", style: { ...I, width: "170px", padding: "6px 9px", fontFamily: "'JetBrains Mono', monospace", textTransform: "uppercase" } }),
+      cambia ? h("button", { "data-vn-pedido-acc-ok": "1", disabled: trab, onClick: () => upd({ pedido_servicio_bc: v || null }, v ? `Accesorios: pedido de servicio ${v}.` : "Pedido de servicio quitado."), style: { ...btn(T, "p"), padding: "6px 12px" } }, "Guardar") : null,
+      !cambia && m.pedido_servicio_bc ? (doc === undefined ? h("span", { style: { color: T.inkFaint, fontSize: "12.5px" } }, "Comprobando en BC…")
+        : doc ? h("span", { "data-vn-pedido-acc-bc": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, `${doc.tipo === "oferta" ? "Oferta" : "Pedido"} de ${doc.cliente_nombre || "—"}${doc.importe_iva != null ? " · " + eur(doc.importe_iva) + " IVA incl." : ""}${doc.activo === false ? " · ya no está abierto en BC (¿facturado?)" : ""}`)
+        : h(Chip, { c: "ambar" }, "No aparece en BC (revisa el número o espera a la próxima sincronización)")) : null);
+  }
   // Horas que se pueden usar un día: [{ mec, a, b, horas }] (las libres de cada mecánico y del día, en horas enteras)
   function opcionesDia(C, k, info, citas) {
     if (!info || info.cerrado || !C.laborable(C.deKey(k))) return [];
@@ -954,6 +970,7 @@
           h(Chip, { c: m.factura_pagada ? "verde" : "ambar" }, m.factura_pagada ? "Pagada en BC" : "Pendiente de pago en BC"),
           m.pedido_venta_bc ? h("span", null, "Pedido ", h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, m.pedido_venta_bc)) : null)
           : vo && !m.cliente_id ? null : h("div", { style: { fontSize: "12.5px", color: T.inkFaint } }, "Sin factura de venta de BC todavía: se vinculará sola al registrarse en BC (por el bastidor o la matrícula)."),
+        !vo ? h(PedidoAccesorios, { T, m, upd, trab }) : null,
         m.cliente ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", fontSize: "13.5px" } }, h("b", null, nombreCli(m.cliente)), h(ChipCli, { c: m.cliente }), U.telsDe(m.cliente).length ? h("span", { style: { color: T.inkSoft } }, U.telsDe(m.cliente).join(" · ")) : null,
           h("button", { onClick: () => irA("clientes", { acllar_crm_abrir_cliente: m.cliente_id }), style: btn(T, "s") }, "Ficha del cliente →")) : null),
       h("div", { style: { padding: "16px 22px 40px", display: "flex", flexDirection: "column", gap: "14px" } },
