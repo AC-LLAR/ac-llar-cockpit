@@ -8,6 +8,7 @@
 <link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
 <link rel="icon" href="favicon.ico?v=2" sizes="any">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<script>window.ACLLAR_NAVIDAD=new Date()<new Date(2026,11,26);if(window.ACLLAR_NAVIDAD){document.querySelectorAll('link[rel="icon"]').forEach(function(l){l.href=l.href.replace("favicon.","favicon-navidad.");});}</script>
 <meta name="theme-color" content="#37424A">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -40,7 +41,7 @@
 <div id="splash" aria-hidden="true">
   <div class="sp-in"><img id="sp-logo" src="logo-acllar-claim.svg" alt=""><div class="sp-bar"><i></i></div><div class="sp-txt">Cockpit · Gestión de flota y taller</div></div>
 </div>
-<script>try{if(localStorage.getItem("acllar_theme")==="dark"){document.getElementById("splash").classList.add("dark");document.getElementById("sp-logo").src="logo-acllar-claim-dark.svg";}}catch(e){}</script>
+<script>try{var _nv=window.ACLLAR_NAVIDAD?"-navidad":"";var _sl=document.getElementById("sp-logo");_sl.src="logo-acllar-claim"+_nv+".svg";if(localStorage.getItem("acllar_theme")==="dark"){document.getElementById("splash").classList.add("dark");_sl.src="logo-acllar-claim-dark"+_nv+".svg";}}catch(e){}</script>
 <style>
 #splash{position:fixed;inset:0;z-index:2147483000;background:#fff;display:flex;align-items:center;justify-content:center;transition:opacity .45s ease,visibility .45s;cursor:pointer}
 #splash.out{opacity:0;visibility:hidden;pointer-events:none}
@@ -83,6 +84,6 @@
 <script src="taller-fuera.js?v=5"></script>
 <script src="taller-calendario.js?v=24"></script>
 <script src="taller-leer-doc.js?v=4"></script>
-<script src="motor.js?v=79"></script>
+<script src="motor.js?v=80"></script>
 </body>
 </html>

@@ -2779,7 +2779,7 @@ const inicioOT =
     return React.createElement("div", { style: { minHeight: "100vh", background: T.bg, color: T.ink, fontFamily: F.body } },
       React.createElement("header", { style: { background: T.surface, borderBottom: `1px solid ${T.border}`, padding: "14px 28px" } },
         React.createElement("div", { style: { maxWidth: "1280px", margin: "0 auto", display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" } },
-          React.createElement("img", { src: theme === "dark" ? "logo-acllar-claim-dark.svg" : "logo-acllar-claim.svg", alt: "AC\xB7LLAR", style: { height: "38px", width: "auto", display: "block" } }),
+          React.createElement("img", { src: (theme === "dark" ? "logo-acllar-claim-dark" : "logo-acllar-claim") + (window.ACLLAR_NAVIDAD ? "-navidad" : "") + ".svg", alt: "AC\xB7LLAR", style: window.ACLLAR_NAVIDAD ? { height: "46.5px", marginTop: "-8.5px", width: "auto", display: "block" } : { height: "38px", width: "auto", display: "block" } }),
           React.createElement("div", { style: { fontFamily: F.display, fontWeight: 800, fontSize: "18px" } }, "Taller"),
           React.createElement("div", { style: { flex: 1 } }),
           React.createElement("span", { style: { fontSize: "12.5px", color: T.inkSoft } }, C.usuario ? C.usuario() : ""),
@@ -3211,7 +3211,7 @@ const inicioOT =
     alignItems: "center",
     justifyContent: "space-between",
     gap: "20px"
-  } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "16px" } }, /* @__PURE__ */ React.createElement("img", { src: "logo-acllar.svg", alt: "AC\xB7LLAR", style: { height: "30px", width: "auto", display: "block", flexShrink: 0 } }), /* @__PURE__ */ React.createElement("div", { style: { width: "1px", alignSelf: "stretch", background: T.border, margin: "2px 0" } }), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", { style: {
+  } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "16px" } }, /* @__PURE__ */ React.createElement("img", { src: window.ACLLAR_NAVIDAD ? "logo-acllar-navidad.svg" : "logo-acllar.svg", alt: "AC\xB7LLAR", style: window.ACLLAR_NAVIDAD ? { height: "37.8px", marginTop: "-7.8px", width: "auto", display: "block", flexShrink: 0 } : { height: "30px", width: "auto", display: "block", flexShrink: 0 } }), /* @__PURE__ */ React.createElement("div", { style: { width: "1px", alignSelf: "stretch", background: T.border, margin: "2px 0" } }), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", { style: {
     margin: 0,
     fontFamily: F.display,
     fontSize: "15px",
