@@ -464,6 +464,7 @@
     const [vista, setVista] = useState(() => { try { const v = localStorage.getItem("acllar_crm_vista"); return v && v !== "bandeja" ? v : "metoca"; } catch (e) { return "metoca"; } });
     const [casos, setCasos] = useState([]);
     const [bcServ, setBcServ] = useState([]);
+    const [citasCaso, setCitasCaso] = useState({}); // caso_id -> citas del calendario (sin anuladas)
     const [sync, setSync] = useState(null);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState("");
@@ -486,13 +487,15 @@
     const cargar = async () => {
       if (!sb() || sinAcceso) { setCargando(false); return; }
       try {
-        const [a, b, s] = await Promise.all([
+        const [a, b, s, ct] = await Promise.all([
           sb().from("crm_casos").select("*, cliente:crm_clientes(*)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
           sb().from("bc_servicio").select("*").limit(5000),
           sb().from("bc_sync_estado").select("clave,ultimo_ok,ultimo_error"),
+          sb().from("citas").select("id,caso_id,inicio,fin,estado,mecanico,mecanicos,todo_dia").not("caso_id", "is", null).neq("estado", "anulada").gte("inicio", new Date(Date.now() - 180 * 864e5).toISOString()).order("inicio").limit(5000),
         ]);
         if (a.error) throw a.error;
-        setCasos(a.data || []); setBcServ(b.data || []); setSync(s.data || []); setError("");
+        const cm = {}; ((ct && ct.data) || []).forEach((x) => { (cm[x.caso_id] = cm[x.caso_id] || []).push(x); });
+        setCasos(a.data || []); setBcServ(b.data || []); setSync(s.data || []); setCitasCaso(cm); setError("");
       } catch (e) { setError("No se pudieron cargar los casos: " + (e.message || e)); }
       setCargando(false);
     };
@@ -576,9 +579,9 @@
               const frios = k === "cli" ? xs.filter((c) => { const pz = plazo(c); return pz && Date.now() - pz.desde > 7 * 864e5; }).length : 0;
               return h("div", { key: k, style: { display: "flex", flexDirection: "column", gap: "8px" } }, h("div", { style: { fontSize: "12px", letterSpacing: ".08em", textTransform: "uppercase", fontWeight: 800, color: T.inkSoft } }, `${tit} (${xs.length})`),
                 frios ? h("div", { "data-crm-frios": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, `${frios} llevan más de una semana sin responder. Si se han enfriado, arrástralos a «⏸ Standby» (o desde su ficha) para que no te agobien.`) : null,
-                h(Lista, { T, F, casos: xs, bcServ, sugerencia, onOpen: setCasoId, onCliente: setClienteId, vacio: vac, arrastrable: true, orden, setOrden }));
+                h(Lista, { T, F, citasCaso, casos: xs, bcServ, sugerencia, onOpen: setCasoId, onCliente: setClienteId, vacio: vac, arrastrable: true, orden, setOrden }));
             }))
-          : h(Lista, { T, F, casos: listas[vista] || [], bcServ, sugerencia, onOpen: setCasoId, onCliente: setClienteId, arrastrable: true, orden, setOrden, vacio: vista === "metoca" ? "Nada te toca ahora. Todo al día." : vista === "standby" ? "No hay casos en standby. Para enfriar uno: arrástralo aquí o, en su ficha, «⏸ Pasar a standby…»." : vista === "cerrados" ? "Aún no hay casos terminados." : vista === "descartados" ? "No hay casos descartados." : vista === "prov" ? "No hay casos esperando piezas ni respuesta de proveedores." : "No hay casos." })),
+          : h(Lista, { T, F, citasCaso, casos: listas[vista] || [], bcServ, sugerencia, onOpen: setCasoId, onCliente: setClienteId, arrastrable: true, orden, setOrden, vacio: vista === "metoca" ? "Nada te toca ahora. Todo al día." : vista === "standby" ? "No hay casos en standby. Para enfriar uno: arrástralo aquí o, en su ficha, «⏸ Pasar a standby…»." : vista === "cerrados" ? "Aún no hay casos terminados." : vista === "descartados" ? "No hay casos descartados." : vista === "prov" ? "No hay casos esperando piezas ni respuesta de proveedores." : "No hay casos." })),
       mover ? h(MoverDialog, { T, F, ...mover, onClose: () => setMover(null), onSaved: (c) => { actualizarCaso(c); setMover(null); } }) : null,
       casoAbierto ? h(CasoPanel, { T, F, caso: casoAbierto, bcServ, vinculados, sugerencia: sugerencia(casoAbierto), syncAhora, sincronizando, onRefresh: cargar, onClose: () => setCasoId(null), onSaved: actualizarCaso, onCliente: (id) => { setCasoId(null); setClienteId(id); } }) : null,
       clienteId ? h(ClientePanel, { T, F, id: clienteId, casos, bcServ, onClose: () => setClienteId(null), onCaso: (id) => { setClienteId(null); setCasoId(id); }, onNueva: (cliente) => { setClienteId(null); setNueva({ cliente }); }, onChanged: cargar }) : null,
@@ -861,17 +864,31 @@
     tipo: (a, b) => cmpTxt(lblTipos(a.tipo), lblTipos(b.tipo)),
     estado: (a, b) => ESTADOS_ORDEN.indexOf(a.estado) - ESTADOS_ORDEN.indexOf(b.estado),
     accion: (a, b) => cmpTxt((plazo(a) || {}).accion, (plazo(b) || {}).accion) || ordPlazo(a, b),
+    cita: (a, b) => ((a.__cita ? a.__cita.ord : 1e16) - (b.__cita ? b.__cita.ord : 1e16)),
   };
   const NOMBRES_CASOS = { plazo: ["vencimiento (lo más urgente primero)", "vencimiento (lo menos urgente primero)"], entrada: ["antigüedad (lo más antiguo primero)", "antigüedad (lo más reciente primero)"],
-    cliente: ["cliente (A-Z)", "cliente (Z-A)"], tipo: ["tipo de trabajo (A-Z)", "tipo de trabajo (Z-A)"], estado: ["estado (en el orden del recorrido)", "estado (al revés)"], accion: ["próxima acción (A-Z)", "próxima acción (Z-A)"] };
-  function Lista({ T, casos: casos0, bcServ, sugerencia, onOpen, onCliente, vacio, arrastrable, orden, setOrden }) {
-    const casos = ordenar(casos0, orden, ORDEN_CASOS);
+    cliente: ["cliente (A-Z)", "cliente (Z-A)"], tipo: ["tipo de trabajo (A-Z)", "tipo de trabajo (Z-A)"], estado: ["estado (en el orden del recorrido)", "estado (al revés)"], cita: ["cita (la más próxima primero)", "cita (la más lejana primero)"], accion: ["próxima acción (A-Z)", "próxima acción (Z-A)"] };
+  // Cita del caso para la lista: la próxima programada; si no hay, una pasada sin cerrar; si no, la última hecha.
+  const DIA_CORTO = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+  const fCita = (x) => { const d = new Date(x.inicio), p = (n) => String(n).padStart(2, "0");
+    return `${DIA_CORTO[d.getDay()]} ${p(d.getDate())}/${p(d.getMonth() + 1)}${d.getFullYear() !== new Date().getFullYear() ? "/" + String(d.getFullYear()).slice(2) : ""}${x.todo_dia ? "" : " · " + p(d.getHours()) + ":" + p(d.getMinutes())}`; };
+  const citaDeCaso = (xs) => {
+    if (!xs || !xs.length) return null;
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    const prox = xs.filter((x) => x.estado === "programada" && new Date(x.inicio) >= hoy);
+    if (prox.length) return { tipo: "prox", c: prox[0], mas: prox.length - 1, ord: new Date(prox[0].inicio).getTime() };
+    const sinCerrar = xs.filter((x) => x.estado === "programada");
+    if (sinCerrar.length) { const c = sinCerrar[sinCerrar.length - 1]; return { tipo: "sin_cerrar", c, mas: 0, ord: new Date(c.inicio).getTime() }; }
+    const c = xs[xs.length - 1]; return { tipo: "hecha", c, mas: 0, ord: 9e15 - new Date(c.inicio).getTime() };
+  };
+  function Lista({ T, casos: casos0, bcServ, sugerencia, onOpen, onCliente, vacio, arrastrable, orden, setOrden, citasCaso = {} }) {
+    const casos = ordenar(casos0.map((c) => ({ ...c, __cita: citaDeCaso(citasCaso[c.id]) })), orden, ORDEN_CASOS);
     if (!casos.length) return h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.inkSoft, fontSize: "14px" } }, vacio);
     const th = { fontSize: "11px", letterSpacing: ".08em", textTransform: "uppercase", color: T.inkSoft, fontWeight: 700, padding: "10px 12px", textAlign: "left", borderBottom: `1.5px solid ${T.border}` };
     const td = { padding: "11px 12px", borderBottom: `1px solid ${T.border}`, verticalAlign: "top", fontSize: "13.5px" };
     return h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", overflowX: "auto" } },
-      h("table", { style: { width: "100%", borderCollapse: "collapse", minWidth: "940px" } },
-        h("thead", null, h("tr", null, [["Plazo", "plazo"], ["Entrada", "entrada"], ["Cliente · vehículo", "cliente"], ["Clave"], ["Tipo", "tipo"], ["Estado", "estado"], ["Próxima acción", "accion"], ["Business Central"]].map(([x, k]) => h(ThOrd, { key: x, T, th, label: x, k, orden, setOrden })))),
+      h("table", { style: { width: "100%", borderCollapse: "collapse", minWidth: "1040px" } },
+        h("thead", null, h("tr", null, [["Plazo", "plazo"], ["Entrada", "entrada"], ["Cliente · vehículo", "cliente"], ["Clave"], ["Tipo", "tipo"], ["Estado", "estado"], ["Cita", "cita"], ["Próxima acción", "accion"], ["Business Central"]].map(([x, k]) => h(ThOrd, { key: x, T, th, label: x, k, orden, setOrden })))),
         h("tbody", null, casos.map((c) => {
           const pz = plazo(c), v = chipPlazo(pz), s = est(c.estado);
           const doc = docBC(bcServ, c);
@@ -883,6 +900,12 @@
             h("td", { style: { ...td, maxWidth: "200px" } }, h(CeldaClave, { T, valor: c.clave, tabla: "crm_casos", id: c.id })),
             h("td", { style: td }, lblTipos(c.tipo)),
             h("td", { style: td }, h(Chip, { c: s.c }, s.l), c.pagado_at ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "verde" }, c.sin_bc ? "💶 Cobrado sin BC" : "💶 Pagado")) : null, c.factura_bc ? h("span", { style: { marginLeft: "4px" } }, h(Chip, { c: "azul", title: `Factura de servicio ${c.factura_bc}` }, "🧾 Facturado")) : null, s.fin && c.motivo_cierre ? h("div", { style: { fontSize: "12px", color: T.inkSoft, marginTop: "4px", maxWidth: "240px" } }, c.motivo_cierre) : null),
+            h("td", { "data-crm-lista-cita": c.__cita ? c.__cita.tipo : "no", style: { ...td, whiteSpace: "nowrap" } }, (() => { const k = c.__cita; if (!k) return h("span", { style: { color: T.inkFaint } }, "—");
+              const ms = (Array.isArray(k.c.mecanicos) && k.c.mecanicos.length ? k.c.mecanicos : k.c.mecanico ? [k.c.mecanico] : []);
+              if (k.tipo === "hecha") return h("span", { style: { color: T.inkSoft, fontSize: "12.5px" } }, "Hecha " + fCita(k.c));
+              return h(React.Fragment, null, h("div", { style: { fontWeight: 700, color: k.tipo === "sin_cerrar" ? CH.ambar.fg : T.ink } }, fCita(k.c)),
+                h("div", { style: { fontSize: "12px", color: ms.length ? T.inkSoft : CH.ambar.fg, fontWeight: ms.length ? 400 : 700 } }, k.tipo === "sin_cerrar" ? "pasada, sin cerrar" : ms.length ? ms.join(" + ") : "Sin mecánico"),
+                k.mas > 0 ? h("div", { style: { fontSize: "11.5px", color: T.inkSoft } }, `+${k.mas} cita${k.mas > 1 ? "s" : ""} más`) : null); })()),
             h("td", { style: td }, pz ? pz.accion : h("span", { style: { color: T.inkFaint } }, "—"), h("div", { style: { color: T.inkSoft, fontSize: "12px" } }, pz ? `${PELOTA[pz.pel]}${c.responsable && pz.pel === "nos" ? " · " + c.responsable : ""}` : "")),
             h("td", { style: td }, docsExtra(c).length ? h("div", { "data-crm-lista-docs": String(docsDeCaso(c).length) }, docsDeCaso(c).map((x, i) => h("div", { key: i, style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, x.pedido || x.oferta || x.factura)),
                 h("div", { style: { color: T.inkSoft, fontSize: "12px" } }, (() => { const xs = docsDeCaso(c).map((x) => impDoc(bcServ, x)); return `${xs.length} documentos · total ${xs.every((v) => v == null) ? "—" : eur(xs.reduce((a, v) => a + (v || 0), 0))}`; })()))
