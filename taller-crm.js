@@ -1164,7 +1164,7 @@
   // Peritaje / seguro: un solo presupuesto y una sola factura; lo que cambia es quién paga:
   // el cliente la franquicia y el seguro el resto. Cada parte se marca como pagada por separado.
   const esPeritaje = (caso) => tiposDe(caso.tipo).includes("peritaje");
-  function SeguroCaso({ T, caso, total, totalDe, guardar, guardando }) {
+  function SeguroCaso({ T, caso, total, totalDe, partes = [], marcarPagadoExtra, guardar, guardando }) {
     const I = inp(T);
     const ini = () => ({ seguro_aseguradora: caso.seguro_aseguradora || "", seguro_siniestro: caso.seguro_siniestro || "", seguro_perito: caso.seguro_perito || "", franquicia: caso.franquicia == null ? "" : String(caso.franquicia).replace(".", ",") });
     const [d, setD] = useState(ini); useEffect(() => { setD(ini()); }, [caso.id, caso.updated_at]);
@@ -1173,7 +1173,18 @@
     const cambios = () => { const p = {}; ["seguro_aseguradora", "seguro_siniestro", "seguro_perito"].forEach((k) => { const v = d[k].trim() || null; if (v !== (caso[k] || null)) p[k] = v; });
       if (!Number.isNaN(fr) && fr !== (caso.franquicia == null ? null : Number(caso.franquicia))) p.franquicia = fr; return p; };
     const cam = cambios(); const frG = caso.franquicia == null ? null : Number(caso.franquicia);
-    const parteSeguro = total != null && frG != null ? Math.round((total - frG) * 100) / 100 : null;
+    // Lo del seguro: el documento principal (y los añadidos marcados «paga el seguro») menos la franquicia.
+    // Lo del cliente: la franquicia y los documentos añadidos que paga él (p. ej. una venta añadida en la visita).
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const segExtra = partes.filter((p) => p.paga === "seguro" && p.imp != null).reduce((a, p) => a + p.imp, 0);
+    const cli = partes.filter((p) => p.paga === "cliente");
+    const parteSeguro = total != null ? r2(total + segExtra - (frG || 0)) : null;
+    const totalCliente = r2((frG || 0) + cli.reduce((a, p) => a + (p.imp || 0), 0));
+    const pagoExtra = (p) => h(Row, { key: p.i, T, k: `Cliente · ${p.aparte ? "venta añadida" : "documento"} ${p.no}` }, h("span", { "data-crm-seg-extra": p.no, style: { display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" } },
+      p.imp != null ? h("b", null, eur(p.imp)) : h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "importe aún no llega de BC"),
+      p.cobradaBC ? h(Chip, { c: "verde" }, "✓ Cobrada en BC")
+        : p.pagado_at ? h("button", { "data-crm-seg-extra-quitar": p.no, title: "Pulsa para quitar la marca", onClick: () => marcarPagadoExtra(p.i, false), style: { border: "none", background: "transparent", cursor: "pointer", padding: 0 } }, h(Chip, { c: "verde" }, `✓ Pagado ${fFecha(p.pagado_at)}`))
+        : h("button", { "data-crm-seg-extra-pagar": p.no, disabled: guardando, onClick: () => marcarPagadoExtra(p.i, true), style: btn(T, "s") }, "Marcar pagado")));
     const pago = (k, l, importe) => h(Row, { T, k: l }, h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" } },
       importe != null ? h("b", null, eur(importe)) : null,
       caso[k] ? h("button", { "data-crm-seg-pagado": k, title: "Pulsa para quitar la marca", onClick: () => guardar({ [k]: null }, "Marca de pago quitada."), style: { border: "none", background: "transparent", cursor: "pointer", padding: 0 } }, h(Chip, { c: "verde" }, `✓ Pagado ${fFecha(caso[k])}`))
@@ -1193,8 +1204,13 @@
           h("button", { "data-crm-seguro-guardar": "1", disabled: guardando || !Object.keys(cam).length || Number.isNaN(fr), onClick: () => guardar(cam, "Datos del seguro guardados."), style: btn(T, "p") }, "Guardar")),
         h("div", { style: { borderTop: `1px solid ${T.border}`, paddingTop: "6px" } },
           h(Row, { T, k: total != null ? `Total (${totalDe})` : "Total" }, total != null ? h("b", null, `${eur(total)} IVA incl.`) : h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "Vincula la oferta o el pedido de BC")),
-          frG == null ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, textAlign: "right" } }, "Indica la franquicia para repartir el pago entre el cliente y el seguro.")
-            : h(React.Fragment, null, pago("franquicia_pagada_at", "Cliente · franquicia", frG), pago("seguro_pagado_at", `Seguro${caso.seguro_aseguradora ? " · " + caso.seguro_aseguradora : ""}`, parteSeguro)))));
+          frG == null && !cli.length ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft, textAlign: "right" } }, "Indica la franquicia para repartir el pago entre el cliente y el seguro.")
+            : h(React.Fragment, null,
+                pago("seguro_pagado_at", `Seguro${caso.seguro_aseguradora ? " · " + caso.seguro_aseguradora : ""}${frG ? " (sin la franquicia)" : ""}`, parteSeguro),
+                frG != null ? pago("franquicia_pagada_at", "Cliente · franquicia", frG) : null,
+                cli.map(pagoExtra),
+                cli.length ? h("div", { "data-crm-seg-cliente-total": String(totalCliente), style: { marginTop: "4px", fontSize: "13px", textAlign: "right" } }, "El cliente paga en total ", h("b", null, eur(totalCliente)),
+                  frG == null ? h("span", { style: { color: T.inkSoft, fontSize: "12px" } }, " · sin franquicia (si la hay, escríbela arriba)") : null) : null))));
   }
   // Expediente(s) de la pestaña Garantías ligados a este caso
   // Un caso puede pasar entero a Garantías, o separar solo algunas cosas (p. ej. un peritaje con un USB en garantía):
@@ -1557,11 +1573,20 @@
     const totalCaso = multi ? (filasTotal.every((r) => r.imp == null) ? null : Math.round(filasTotal.reduce((a, r) => a + (r.imp || 0), 0) * 100) / 100) : null;
     const quitarExtra = (i) => { const x = extras[i]; if (!window.confirm(`¿Quitar ${txtDoc(x)} de este caso? Queda en el historial.`)) return;
       guardar({ docs_extra: extras.filter((_, j) => j !== i) }, `Documento ${txtDoc(x)} quitado del caso.`); };
+    // Quién paga cada documento añadido (casos de peritaje): la venta añadida, el cliente; lo demás, el seguro
+    const peri = esPeritaje(caso);
+    const pagaDe = (x) => x.paga || (x.aparte ? "cliente" : "seguro");
+    const cambiarPaga = (i, v) => guardar({ docs_extra: extras.map((y, j) => (j === i ? { ...y, paga: v } : y)) }, `${txtDoc(extras[i])}: lo paga ${v === "cliente" ? "el cliente" : "el seguro"}.`);
+    const marcarPagadoExtra = (i, v) => guardar({ docs_extra: extras.map((y, j) => { if (j !== i) return y; const n = { ...y }; if (v) n.pagado_at = new Date().toISOString(); else delete n.pagado_at; return n; }) }, v ? `${txtDoc(extras[i])}: pago apuntado.` : `${txtDoc(extras[i])}: marca de pago quitada.`);
     const mono = (t) => h("span", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "13px" } }, t);
     const extrasBox = () => !multi ? null : h("div", { "data-crm-docs-extra": String(extras.length) },
       extras.map((x, i) => { const of = bcDe("oferta", x.oferta), pe = bcDe("pedido", x.pedido), f = x.factura ? facsExtra[norm(x.factura)] : null, doc = pe || of;
         return h("div", { key: i, "data-crm-doc-extra": x.oferta || x.pedido || x.factura, style: { padding: "6px 0", borderTop: `1px solid ${T.border}` } },
-          h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("span", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, `Documento ${i + 2} del caso`),
+          h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, h("span", { style: { display: "inline-flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } }, h("span", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, `Documento ${i + 2} del caso`),
+              x.aparte ? h("span", { "data-crm-doc-aparte": "1", title: "Pedido aparte de la oferta (la oferta seguía abierta en BC): algo vendido además de lo presupuestado" }, h(Chip, { c: "verde" }, "Venta añadida")) : null,
+              peri ? h("span", { "data-crm-doc-paga": pagaDe(x), style: { display: "inline-flex", gap: "3px", alignItems: "center", fontSize: "12px", color: T.inkSoft } }, "Paga:",
+                [["cliente", "Cliente"], ["seguro", "Seguro"]].map(([k, l]) => h("button", { key: k, "data-crm-doc-paga-set": k, disabled: guardando, onClick: () => pagaDe(x) !== k && cambiarPaga(i, k),
+                  style: { ...(pagaDe(x) === k ? btn(T, "p") : btn(T, "s")), padding: "1px 8px", fontSize: "12px" } }, l))) : null),
             h("button", { "data-crm-doc-quitar": String(i), disabled: guardando, onClick: () => quitarExtra(i), title: "Quitar este documento del caso", style: { ...btn(T, "s"), padding: "1px 9px" } }, "×")),
           x.oferta ? h(Row, { T, k: "Oferta de servicio" }, mono(x.oferta)) : null,
           x.pedido ? h(Row, { T, k: "Pedido de servicio" }, mono(x.pedido)) : null,
@@ -1575,7 +1600,7 @@
             : h("div", { style: { fontSize: "12px", color: T.warn, textAlign: "right" } }, "No encontrado en BC (se sincroniza cada 10 min)"));
       }),
       h("div", { "data-crm-total-caso": String(totalCaso), style: { marginTop: "6px", padding: "8px 12px", borderRadius: "10px", background: CH.azul.bg, border: `1px solid ${CH.azul.bd}`, fontSize: "13.5px", display: "flex", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" } },
-        h("span", null, h("b", null, `TOTAL DEL CASO · ${filasTotal.length} documentos`), h("span", { style: { fontSize: "12px", color: T.inkSoft, marginLeft: "6px" } }, "se cobra todo junto")),
+        h("span", null, h("b", null, `TOTAL DEL CASO · ${filasTotal.length} documentos`), h("span", { style: { fontSize: "12px", color: T.inkSoft, marginLeft: "6px" } }, peri && extras.some((x) => pagaDe(x) === "cliente") ? "el cliente y el seguro pagan cada uno su parte" : "se cobra todo junto")),
         h("b", null, totalCaso == null ? "—" : `${eur(totalCaso)} IVA incl.`)));
     // Vendido en la visita: lo pactado antes de la visita frente a lo facturado al final
     const [pactTxt, setPactTxt] = useState(""); const [nuevoItem, setNuevoItem] = useState({ descripcion: "", importe: "" });
@@ -1654,7 +1679,9 @@
           msg ? h("div", { style: { marginTop: "8px", fontSize: "12.5px", color: /^No se|no lo aceptó/.test(msg) ? T.danger : T.ok } }, msg) : null),
 
         esPeritaje(caso) ? (() => { const doc = pedido || oferta; const total = fac && fac.importe_iva != null ? Number(fac.importe_iva) : doc && doc.importe_iva != null ? Number(doc.importe_iva) : null;
-          return h(SeguroCaso, { T, caso, total, totalDe: fac ? "factura " + fac.no : doc ? (pedido ? "pedido " : "oferta ") + doc.no : "", guardar, guardando }); })() : null,
+          const partes = extras.map((x, i) => { const f = x.factura ? facsExtra[norm(x.factura)] : null, d0 = bcDe("pedido", x.pedido) || bcDe("oferta", x.oferta);
+            return { i, no: txtDoc(x), paga: pagaDe(x), aparte: !!x.aparte, imp: f && f.importe_iva != null ? Number(f.importe_iva) : d0 && d0.importe_iva != null ? Number(d0.importe_iva) : null, cobradaBC: !!(f && f.cobrada), pagado_at: x.pagado_at || null }; });
+          return h(SeguroCaso, { T, caso, total, totalDe: fac ? "factura " + fac.no : doc ? (pedido ? "pedido " : "oferta ") + doc.no : "", partes, marcarPagadoExtra, guardar, guardando }); })() : null,
         h(ExpedientesCaso, { T, caso, onPasar: pasar, pasando, onSaved }),
         h(CasoFotos, { T, caso }),
         h(Bitacora, { T, caso_id: caso.id, cliente_id: caso.cliente_id, recargar: caso.updated_at }),
