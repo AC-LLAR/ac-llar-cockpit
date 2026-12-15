@@ -35,11 +35,18 @@
   // Un mecánico de vacaciones, licencia, baja o ausencia no tiene horas. Cada 5 salidas de alquiler en Valencia restan 4 h al día.
   const MEC_CUPO = ["Ali", "Carlos", "Hugo"];
   const HUECOS_MEC = 2, HORAS_CORTA = 4, SALIDAS_POR_HUECO = 5, HORAS_POR_SALIDAS = 4, SEDES_TALLER = ["Valencia"];
-  const TIPOS_AUS = [["vacaciones", "Vacaciones", "🏖"], ["licencia", "Licencia", "📄"], ["baja", "Baja", "🩹"], ["ausencia", "Ausencia", "⛔"]];
+  const TIPOS_AUS = [["vacaciones", "Vacaciones", "🏖"], ["licencia", "Licencia", "📄"], ["baja", "Baja", "🩹"], ["ausencia", "Ausencia", "⛔"], ["horario", "Horario provisional", "🕕"]];
   const tipoAus = (v) => TIPOS_AUS.find((x) => x[0] === (v && v.tipo)) || TIPOS_AUS[0];
   const sinAc = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   const esDe = (persona, m) => { const p = sinAc(persona), q = sinAc(m); return p === q || p.split(/\s+/)[0] === q; };
-  const ausenciaDe = (vacs, m, k) => (vacs || []).find((v) => !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m)) || null;
+  // «Horario provisional» (tipo horario, en la tabla de vacaciones): unas fechas en que un mecánico trabaja con otro horario.
+  // No es una ausencia: al contrario, ese mecánico trabaja esos días aunque tenga una licencia o vacaciones apuntadas.
+  const esHorario = (v) => !!v && v.tipo === "horario";
+  const horarioTempDe = (vacs, m, k) => (vacs || []).find((v) => esHorario(v) && !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m) && Array.isArray(v.turnos) && v.turnos.length) || null;
+  const ausenciaDe = (vacs, m, k) => (horarioTempDe(vacs, m, k) ? null : (vacs || []).find((v) => !esHorario(v) && !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m)) || null);
+  // Horarios provisionales conocidos (se van guardando al cargar vacaciones), para turnosDe(m, día)
+  const H_TEMP = {};
+  const fijarTemp = (vs) => { (vs || []).forEach((v) => { if (esHorario(v)) { if (v.anulada) delete H_TEMP[v.id]; else H_TEMP[v.id] = v; } }); };
   const cuentaCupo = (c) => ["taller", "garantia"].includes(c.tipo) && (c.estado || "programada") === "programada";
   // Una cita puede tener varios mecánicos: cada uno ocupa sus huecos (mecanico = el primero)
   const mecsDe = (c) => (c && Array.isArray(c.mecanicos) && c.mecanicos.length ? c.mecanicos : c && c.mecanico ? [c.mecanico] : []);
@@ -49,7 +56,7 @@
   // Horas que ocupa la cita en total: las de cada mecánico que cuenta; sin mecánico, las suyas
   const huecosDe = (c) => { if (!cuentaCupo(c)) return 0; const ms = mecsDe(c); if (!ms.length) return enteras(horasDeMec(c, null));
     return ms.filter((m) => MEC_CUPO.includes(m)).reduce((t, m) => t + huecosMec(c, m), 0); };
-  const horasJornada = (m) => Math.round(turnosDe(m).reduce((t, [a, b]) => t + (b - a), 0) / 60); // 8 h
+  const horasJornada = (m, dia) => Math.round(turnosDe(m, dia).reduce((t, [a, b]) => t + (b - a), 0) / 60); // 8 h
   // Bloqueo de todo el día (o de 8 h o más): sin mecánico = taller cerrado (festivo); con mecánico = ese mecánico no está
   const bloqueoDia = (citas, k, m) => (citas || []).find((c) => c.tipo === "bloqueo" && (c.estado || "programada") === "programada" && keyD(new Date(c.inicio)) === k
     && (c.todo_dia || new Date(c.fin) - new Date(c.inicio) >= 8 * 3600e3) && (m ? c.mecanico === m : !c.mecanico)) || null;
@@ -58,8 +65,8 @@
     const disp = cerrado ? [] : MEC_CUPO.filter((m) => !ausenciaDe(vacs, m, k) && !bloqueoDia(citas, k, m));
     const salidas = (reservas || []).filter((r) => r.activo !== false && r.salida_at && keyD(new Date(r.salida_at)) === k && SEDES_TALLER.includes(r.sede_salida)).length;
     const alq = Math.floor(salidas / SALIDAS_POR_HUECO) * HORAS_POR_SALIDAS; // horas que restan las salidas de alquiler
-    const cap = Math.max(0, disp.reduce((t, m) => t + horasJornada(m), 0) - alq);
-    const porMec = Object.fromEntries(MEC_CUPO.map((m) => [m, { disponible: disp.includes(m), cap: horasJornada(m), usado: 0, horas: 0, aus: ausenciaDe(vacs, m, k) || (bloqueoDia(citas, k, m) ? { tipo: "ausencia" } : cerrado ? { tipo: "ausencia" } : null) }]));
+    const cap = Math.max(0, disp.reduce((t, m) => t + horasJornada(m, k), 0) - alq);
+    const porMec = Object.fromEntries(MEC_CUPO.map((m) => [m, { disponible: disp.includes(m), cap: horasJornada(m, k), usado: 0, horas: 0, aus: ausenciaDe(vacs, m, k) || (bloqueoDia(citas, k, m) ? { tipo: "ausencia" } : cerrado ? { tipo: "ausencia" } : null) }]));
     let usado = 0;
     (citas || []).filter((c) => c.id !== excluirId && keyD(new Date(c.inicio)) === k).forEach((c) => { if (!cuentaCupo(c)) return; const ms = mecsDe(c);
       if (!ms.length) { usado += huecosDe(c); return; } ms.forEach((m) => { if (!porMec[m]) return; const n = huecosMec(c, m); usado += n; porMec[m].usado += n; porMec[m].horas += horasDeMec(c, m); }); });
@@ -100,7 +107,7 @@
       sb().from("citas").select("id,inicio,fin,todo_dia,tipo,mecanico,mecanicos,estado,horas_estimadas").gte("inicio", a.toISOString()).lt("inicio", b.toISOString()).limit(2000),
       sb().from("vacaciones").select("*").eq("anulada", false).lte("desde", hastaK).gte("hasta", desdeK).limit(500),
       sb().from("hq_reservas").select("id,salida_at,sede_salida,activo").eq("activo", true).gte("salida_at", a.toISOString()).lt("salida_at", b.toISOString()).limit(3000)]);
-    const C = (c && c.data) || [], V = (v && v.data) || [], R = (r && r.data) || [];
+    const C = (c && c.data) || [], V = (v && v.data) || [], R = (r && r.data) || []; fijarTemp(V);
     return { de: (k, excl) => cupoDia(k, C, V, R, excl) };
   }
   const resumenCupo = (i) => i.cerrado ? "Taller cerrado (bloqueo de todo el día)" : `${i.libres > 0 ? i.libres : 0} de ${i.cap} h libres${i.alq ? ` · ${i.salidas} salidas de alquiler (−${i.alq} h)` : ""}${MEC_CUPO.length - i.disp.length ? ` · faltan ${MEC_CUPO.filter((m) => !i.disp.includes(m)).map((m) => `${m} (${tipoAus(i.porMec[m].aus)[1].toLowerCase()})`).join(", ")}` : ""}`;
@@ -113,20 +120,23 @@
   // Horario de cada mecánico (lunes a viernes). Quien no aparece aquí hace el general (8–14 y 15–17).
   const HORARIOS = { Carlos: [[6 * 60, 14 * 60]] };
   const TURNOS_TODOS = [[6 * 60, 14 * 60], [15 * 60, 17 * 60]];    // cuando no hay mecánico: cualquiera de los horarios
-  const turnosDe = (m) => (m ? HORARIOS[m] || TURNOS : TURNOS_TODOS);
+  // dia (Date o "aaaa-mm-dd"), si se da: aplica el horario provisional del mecánico para ese día, si lo tiene
+  const turnosDe = (m, dia) => { if (m && dia) { const k = typeof dia === "string" ? dia : keyD(dia);
+      const t = Object.values(H_TEMP).find((v) => !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m) && Array.isArray(v.turnos) && v.turnos.length); if (t) return t.turnos; }
+    return m ? HORARIOS[m] || TURNOS : TURNOS_TODOS; };
   // Minutos de trabajo del mecánico entre a y b (minutos del día), descontando la parada de mediodía
-  const minTrabajo = (m, a, b) => turnosDe(m).reduce((t, [x, y]) => t + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
+  const minTrabajo = (m, a, b, dia) => turnosDe(m, dia).reduce((t, [x, y]) => t + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
   // Horas de trabajo de una cita = su duración dentro del horario del mecánico (sin la parada de mediodía).
   // Todo el día = la jornada entera. Si no cae nada dentro del horario, la duración tal cual. (Igual que cita_horas_trabajo en la base de datos.)
-  const horasCita = (m, ini, fin, todo) => { if (todo) return minTrabajo(m, 0, 24 * 60) / 60; const a = ini.getHours() * 60 + ini.getMinutes();
-    const b = fin.toDateString() !== ini.toDateString() ? 24 * 60 : fin.getHours() * 60 + fin.getMinutes(); const w = minTrabajo(m, a, b);
+  const horasCita = (m, ini, fin, todo) => { if (todo) return minTrabajo(m, 0, 24 * 60, ini) / 60; const a = ini.getHours() * 60 + ini.getMinutes();
+    const b = fin.toDateString() !== ini.toDateString() ? 24 * 60 : fin.getHours() * 60 + fin.getMinutes(); const w = minTrabajo(m, a, b, ini);
     return Math.round((w > 0 ? w : Math.max(0, (fin - ini) / 60000)) / 60 * 100) / 100; };
   // Minuto de fin para que una cita que empieza en a (minutos del día) tenga h horas de trabajo (salta la parada; tope: fin de la jornada)
-  const finParaHoras = (m, a, h) => { const t = turnosDe(m), tope = t[t.length - 1][1]; if (!(h > 0)) return a + 120; if (a >= tope) return Math.min(24 * 60 - 15, a + Math.round(h * 60));
-    let e = a; while (e < tope && minTrabajo(m, a, e) < h * 60) e += SNAP; return e; };
+  const finParaHoras = (m, a, h, dia) => { const t = turnosDe(m, dia), tope = t[t.length - 1][1]; if (!(h > 0)) return a + 120; if (a >= tope) return Math.min(24 * 60 - 15, a + Math.round(h * 60));
+    let e = a; while (e < tope && minTrabajo(m, a, e, dia) < h * 60) e += SNAP; return e; };
   // Los dos huecos del día de un mecánico: la jornada partida por la mitad de las horas de trabajo (Carlos 6–10 y 10–14; Ali y Hugo 8–12 y 12–17)
-  const bloquesDe = (m) => { const t = turnosDe(m || "Ali"), ini = t[0][0], fin = t[t.length - 1][1], mitad = minTrabajo(m || "Ali", ini, fin) / 2;
-    let corte = ini; while (corte < fin && minTrabajo(m || "Ali", ini, corte) < mitad) corte += SNAP; return [[ini, corte], [corte, fin]]; };
+  const bloquesDe = (m, dia) => { const t = turnosDe(m || "Ali", dia), ini = t[0][0], fin = t[t.length - 1][1], mitad = minTrabajo(m || "Ali", ini, fin, dia) / 2;
+    let corte = ini; while (corte < fin && minTrabajo(m || "Ali", ini, corte, dia) < mitad) corte += SNAP; return [[ini, corte], [corte, fin]]; };
   const DUR_DEF = 120;                                             // duración por defecto: 2 horas
   const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
   const DIAS_C = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -144,7 +154,7 @@
   const conMin = (dia, m) => { const x = d0(dia); x.setMinutes(m); return x; };
   const laborable = (d) => d.getDay() >= 1 && d.getDay() <= 5;
   // Dentro del horario: empieza y acaba dentro de la jornada del mecánico (la parada de mediodía puede quedar en medio)
-  const enHorario = (ini, fin, mec) => { if (!laborable(ini) || !mismo(ini, new Date(fin - 1))) return false; const a = minDe(ini), b = minDe(new Date(fin)) || 24 * 60, t = turnosDe(mec);
+  const enHorario = (ini, fin, mec) => { if (!laborable(ini) || !mismo(ini, new Date(fin - 1))) return false; const a = minDe(ini), b = minDe(new Date(fin)) || 24 * 60, t = turnosDe(mec, ini);
     return b > a && t.some(([x, y]) => a >= x && a < y) && t.some(([x, y]) => b > x && b <= y); };
   const txtTurnos = (t) => t.map(([a, b]) => `${a / 60 | 0}${a % 60 ? ":" + pad(a % 60) : ""}–${b / 60 | 0}${b % 60 ? ":" + pad(b % 60) : ""}`).join(" y ");
   const txtHora = (m) => `${Math.floor(m / 60)}:${pad(m % 60)}`;
@@ -256,7 +266,7 @@
         // franjas de horario y líneas de hora
         cols.map((col, ci) => h("div", { key: "bg" + ci, "data-cal-col": ci, onPointerDown: (e) => { if (e.button !== 0 || ro) return; e.preventDefault(); const p = pos(e); const m0 = snapM(p.y); set({ modo: "crear", ci: p.ci, m0, m1: m0 + SNAP, y0: p.y, movido: false }); },
           style: { position: "absolute", top: 0, bottom: 0, left: izq(ci), width: ancho, borderLeft: `1px solid ${T.border}`, cursor: ro ? "default" : "cell", background: laborable(col.dia) ? "#EDF0F5" : "#E4E8EF" } },
-          laborable(col.dia) ? turnosDe(col.mec).map(([a, b]) => h("div", { key: a, "data-cal-turno": `${a}-${b}`, style: { position: "absolute", left: 0, right: 0, top: topDe(a) + "px", height: topDe(b) - topDe(a) + "px", background: T.surface } })) : null)),
+          laborable(col.dia) ? turnosDe(col.mec, col.dia).map(([a, b]) => h("div", { key: a, "data-cal-turno": `${a}-${b}`, style: { position: "absolute", left: 0, right: 0, top: topDe(a) + "px", height: topDe(b) - topDe(a) + "px", background: T.surface } })) : null)),
         Array.from({ length: H1 - H0 + 1 }, (_, i) => h("div", { key: "h" + i, style: { position: "absolute", left: 0, right: 0, top: i * PX + "px", borderTop: `1px solid ${i === 0 ? "transparent" : T.border}`, pointerEvents: "none" } },
           h("span", { style: { position: "absolute", left: "6px", top: "-8px", fontSize: "11px", color: T.inkSoft, background: T.surface, padding: "0 3px" } }, i === 0 ? "" : `${H0 + i}:00`))),
         Array.from({ length: H1 - H0 }, (_, i) => h("div", { key: "m" + i, style: { position: "absolute", left: GUT + "px", right: 0, top: i * PX + PX / 2 + "px", borderTop: `1px dashed ${T.border}`, opacity: 0.6, pointerEvents: "none" } })),
@@ -414,21 +424,21 @@
         if (!vivo) return; const pm = cu.de(fecha).porMec[m] || { cap: 8, usado: 0 };
         const fins = (cs.data || []).filter((c) => mecsDe(c).includes(m)).map((c) => { const f = new Date(c.fin); return f.getHours() * 60 + f.getMinutes(); });
         const ahora = new Date(); const minAhora = keyD(ahora) === fecha ? Math.ceil((ahora.getHours() * 60 + ahora.getMinutes()) / 15) * 15 : 0;
-        const turnos = turnosDe(m), finDia = turnos[turnos.length - 1][1]; let ini = Math.max(turnos[0][0], minAhora, ...fins);
+        const turnos = turnosDe(m, fecha), finDia = turnos[turnos.length - 1][1]; let ini = Math.max(turnos[0][0], minAhora, ...fins);
         const enPausa = turnos.find((tq, i) => i && ini < tq[0] && ini >= turnos[i - 1][1]); if (enPausa) ini = enPausa[0]; // si cae en la parada de mediodía, después
         const libre = Math.max(0, pm.cap - pm.usado);
-        const a0 = desdeTocado.current && desde ? aMinB(desde) : ini; const cabe = a0 < finDia ? minTrabajo(m, a0, finDia) / 60 : 0;
+        const a0 = desdeTocado.current && desde ? aMinB(desde) : ini; const cabe = a0 < finDia ? minTrabajo(m, a0, finDia, fecha) / 60 : 0;
         setInfo({ libre, cap: pm.cap, usado: pm.usado, cabe });
         if (!desdeTocado.current) setDesde(`${pad(Math.floor(Math.min(ini, finDia) / 60))}:${pad(Math.min(ini, finDia) % 60)}`);
         setHoras(cabe > 0 ? String(Math.max(0.25, Math.min(libre, Math.floor(cabe * 4) / 4)) || 1) : ""); })().catch(() => {});
       return () => { vivo = false; }; }, [mecs.join(), fecha]);
     const hs = Number(String(horas).replace(",", "."));
-    const a = desde ? aMinB(desde) : null; const e = a != null && hs > 0 && mecs.length ? finParaHoras(mecs[0], a, hs) : null;
+    const a = desde ? aMinB(desde) : null; const e = a != null && hs > 0 && mecs.length ? finParaHoras(mecs[0], a, hs, fecha) : null;
     const hm = (x) => `${pad(Math.floor(x / 60))}:${pad(x % 60)}`;
     const guardar = async (motivo) => {
       setErr(""); if (!t) { setErr("Elige el vehículo."); return; } if (!mecs.length) { setErr("Elige el mecánico."); return; }
       if (!(hs > 0) || a == null || !(e > a)) { setErr("Revisa la hora de inicio y las horas."); return; }
-      if (!enHorario(conMin(deKey(fecha), a), conMin(deKey(fecha), e), mecs[0]) || minTrabajo(mecs[0], a, e) / 60 < hs - 0.01) { setErr(`Fuera del horario de ${mecs[0]} (${txtTurnos(turnosDe(mecs[0]))}). Cambia la hora o las horas.`); return; }
+      if (!enHorario(conMin(deKey(fecha), a), conMin(deKey(fecha), e), mecs[0]) || minTrabajo(mecs[0], a, e, fecha) / 60 < hs - 0.01) { setErr(`Fuera del horario de ${mecs[0]} (${txtTurnos(turnosDe(mecs[0], fecha))}). Cambia la hora o las horas.`); return; }
       const ds = t.kind === "alquiler" ? t.danosTodos.filter((x) => danos && danos.has(x.id)) : null;
       if (t.kind === "alquiler" && !ds.length) { setErr("Marca al menos un daño."); return; }
       const ini = conMin(deKey(fecha), a), fin = conMin(deKey(fecha), e);
@@ -566,7 +576,7 @@
     const aHM = (t) => `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
     // Escribir horas mueve la hora de fin (desde + horas de trabajo, saltando la parada de mediodía)
     const fijarHoras = (txt, auto) => { if (!auto) { tocado.current = true; setHorasTxt(txt); } const h0 = Number(String(txt).replace(",", ".")); if (!(h0 > 0)) return;
-      setD((x) => { const [h1, m1] = x.desde.split(":").map(Number); return { ...x, todo_dia: false, hasta: aHM(finParaHoras(x.mecanico || null, h1 * 60 + m1, h0)) }; }); };
+      setD((x) => { const [h1, m1] = x.desde.split(":").map(Number); return { ...x, todo_dia: false, hasta: aHM(finParaHoras(x.mecanico || null, h1 * 60 + m1, h0, x.fecha)) }; }); };
     useEffect(() => { let vivo = true; if (!cuenta || !d.fecha) { setCupo(null); setSugDias([]); return; }
       const hasta = keyD(addD(deKey(d.fecha), 28));
       cupoRango(d.fecha, hasta).then((R) => { if (!vivo) return; const info = R.de(d.fecha, inicial.id); setCupo(info);
@@ -612,7 +622,7 @@
       } catch (e) { setErr("No se pudo guardar: " + (e.message || e)); setGuardando(false); }
     };
     const [a0, b0] = rango(); const fuera = !d.todo_dia && b0 > a0 && !enHorario(a0, b0, d.mecanico);
-    const bq = bloquesDe(d.mecanico); const tTxt = (a, b) => txtTurnos([[a, b]]);
+    const bq = bloquesDe(d.mecanico, d.fecha); const tTxt = (a, b) => txtTurnos([[a, b]]);
     const nombreSel = cli ? nombreCli(cli) : selBC ? selBC.nombre : null;
     return h("div", { role: "dialog", "aria-label": inicial.id ? "Cambiar cita" : "Nueva cita", style: { position: "fixed", inset: 0, zIndex: 1260, display: "flex", alignItems: "flex-start", justifyContent: "center", overflowY: "auto", padding: "30px 12px" } },
       h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
@@ -632,7 +642,7 @@
           [[30, "30 min"], [60, "1 h"], [120, "2 h"], [180, "3 h"], [240, "4 h"]].map(([m, l]) => h("button", { key: m, type: "button", onClick: () => durar(m), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, l)),
           [["1", "Hueco 1 · " + tTxt(bq[0][0], bq[0][1]), bq[0]], ["2", "Hueco 2 · " + tTxt(bq[1][0], bq[1][1]), bq[1]], ["dia", "Día entero " + tTxt(bq[0][0], bq[1][1]), [bq[0][0], bq[1][1]]]].map(([k, l, [a, b]]) =>
             h("button", { key: k, type: "button", "data-cal-hueco": k, onClick: () => franja(a, b), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, l))),
-        fuera ? h("div", { "data-cal-fuera": "1", style: { fontSize: "12.5px", color: T.warn } }, `Fuera del horario ${d.mecanico ? "de " + d.mecanico : "del taller"} (lunes a viernes, ${txtTurnos(turnosDe(d.mecanico || null))}).`) : null,
+        fuera ? h("div", { "data-cal-fuera": "1", style: { fontSize: "12.5px", color: T.warn } }, `Fuera del horario ${d.mecanico ? "de " + d.mecanico : "del taller"} (${txtTurnos(turnosDe(d.mecanico || null, d.fecha))}).`) : null,
         // mecánico
         h("div", null, h(Lbl, { T }, "Mecánico"),
           h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
@@ -648,7 +658,7 @@
             h("input", { type: "number", min: 0, step: 0.25, "aria-label": "Horas de trabajo estimadas", "data-cal-horas": String(horasD), value: horasTxt != null ? horasTxt : String(horasD), disabled: d.todo_dia,
               onChange: (e) => fijarHoras(e.target.value), onBlur: () => setHorasTxt(null), style: { ...I, width: "90px" } }),
             h("span", { style: { fontSize: "12px", color: T.inkSoft } }, `Ocupa ${huecosDe(citaPrueba) || enteras(citaPrueba.horas_estimadas)} h del día${mecsD.length > 1 ? " a cada mecánico" : ""} (horas enteras, mínimo 1).`)),
-          h("div", { "data-cal-horas-nota": "1", style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px" } }, (() => { const [a, b] = rango(); const am = minDe(a), bm = d.todo_dia ? 24 * 60 : minDe(b) || 24 * 60, t = turnosDe(d.mecanico || null);
+          h("div", { "data-cal-horas-nota": "1", style: { fontSize: "12px", color: T.inkSoft, marginTop: "-4px" } }, (() => { const [a, b] = rango(); const am = minDe(a), bm = d.todo_dia ? 24 * 60 : minDe(b) || 24 * 60, t = turnosDe(d.mecanico || null, d.fecha);
             const pausa = !d.todo_dia && t.length > 1 && t.slice(1).some(([x]) => am < x && bm > x);
             return d.todo_dia ? `Todo el día = la jornada de ${d.mecanico || "taller"} (${txtTurnos(t)}).` : `Van juntas con el horario: cambiar las horas mueve la hora de fin y al revés${pausa ? " · no cuenta la parada de mediodía" : ""}.`; })()),
           cupo ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, h("b", { style: { color: cupo.libres > 0 ? T.ok : T.danger } }, `${DIAS_C[deKey(d.fecha).getDay()]} ${deKey(d.fecha).getDate()}/${deKey(d.fecha).getMonth() + 1}: `), resumenCupo(cupo),
@@ -827,25 +837,38 @@
   function VacEditor({ T, F, inicial, personas, onClose, onSaved }) {
     const I = inp(T);
     const [d, setD] = useState({ tipo: inicial.tipo || "vacaciones", persona: inicial.persona || "", desde: inicial.desde || keyD(new Date()), hasta: inicial.hasta || inicial.desde || keyD(new Date()), nota: inicial.nota || "" });
+    // Horario provisional: uno o dos tramos (p. ej. 06:00–14:00, o 08:00–14:00 y 15:00–17:00)
+    const hmT = (x) => (x == null ? "" : `${pad(Math.floor(x / 60))}:${pad(x % 60)}`), mT = (t) => { const k = String(t || "").match(/^(\d{1,2}):(\d{2})$/); return k ? Number(k[1]) * 60 + Number(k[2]) : null; };
+    const t0 = Array.isArray(inicial.turnos) ? inicial.turnos : [[6 * 60, 14 * 60]];
+    const [tr, setTr] = useState({ a1: hmT(t0[0] && t0[0][0]), b1: hmT(t0[0] && t0[0][1]), a2: hmT(t0[1] && t0[1][0]), b2: hmT(t0[1] && t0[1][1]) });
+    const esHor = d.tipo === "horario";
     const [err, setErr] = useState(""); const [g, setG] = useState(false);
     const setK = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value, ...(k === "desde" && x.hasta < e.target.value ? { hasta: e.target.value } : {}) }));
     const guardar = async (extra) => {
       setErr(""); if (!d.persona.trim()) { setErr("Escribe quién está de vacaciones."); return; } if (d.hasta < d.desde) { setErr("La fecha final no puede ser anterior a la inicial."); return; }
-      setG(true); const row = { tipo: d.tipo, persona: d.persona.trim(), desde: d.desde, hasta: d.hasta, nota: d.nota.trim() || null, anulada: false, ...(extra || {}) };
+      let turnos = null;
+      if (esHor && !(extra && extra.anulada)) { const a1 = mT(tr.a1), b1 = mT(tr.b1), a2 = mT(tr.a2), b2 = mT(tr.b2);
+        if (a1 == null || b1 == null || b1 <= a1) { setErr("Escribe el horario: de qué hora a qué hora (p. ej. 06:00 a 14:00)."); return; }
+        turnos = [[a1, b1]]; if (tr.a2 || tr.b2) { if (a2 == null || b2 == null || b2 <= a2 || a2 < b1) { setErr("El segundo tramo tiene que ir después del primero (p. ej. 15:00 a 17:00)."); return; } turnos.push([a2, b2]); } }
+      setG(true); const row = { tipo: d.tipo, persona: d.persona.trim(), desde: d.desde, hasta: d.hasta, nota: d.nota.trim() || null, anulada: false, ...(esHor ? { turnos } : { turnos: null }), ...(extra || {}) };
+      if (esHor && extra && extra.anulada) delete row.turnos;
       const r = inicial.id ? await sb().from("vacaciones").update(row).eq("id", inicial.id) : await sb().from("vacaciones").insert(row);
-      setG(false); if (r.error) { setErr("No se pudo guardar: " + r.error.message); return; } onSaved(extra && extra.anulada ? `${tipoAus(row)[1]} anulada${row.tipo === "vacaciones" ? "s" : ""}.` : inicial.id ? "Guardado." : `${tipoAus(row)[1]} de ${row.persona} apuntada${row.tipo === "vacaciones" ? "s" : ""}.`);
+      setG(false); if (r.error) { setErr("No se pudo guardar: " + r.error.message); return; } if (inicial.id && extra && extra.anulada) delete H_TEMP[inicial.id]; onSaved(extra && extra.anulada ? `${tipoAus(row)[1]} anulada${row.tipo === "vacaciones" ? "s" : ""}.` : inicial.id ? "Guardado." : `${tipoAus(row)[1]} de ${row.persona} apuntada${row.tipo === "vacaciones" ? "s" : ""}.`);
     };
     return h("div", { role: "dialog", "aria-label": "Vacaciones", style: { position: "fixed", inset: 0, zIndex: 1260, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "60px 12px" } },
       h("div", { onClick: onClose, style: { position: "fixed", inset: 0, background: "rgba(15,27,46,.35)" } }),
       h("div", { style: { position: "relative", width: "min(480px, 100%)", background: T.surface, borderRadius: "16px", border: `1px solid ${T.border}`, borderTop: "5px solid #7E22CE", padding: "22px", display: "flex", flexDirection: "column", gap: "12px", fontFamily: F.body, color: T.ink } },
-        h("div", { style: { fontFamily: F.display, fontSize: "22px", fontWeight: 800 } }, inicial.id ? "Vacaciones y ausencias" : "Apuntar vacaciones o ausencia"),
+        h("div", { style: { fontFamily: F.display, fontSize: "22px", fontWeight: 800 } }, inicial.id ? (esHor ? "Horario provisional" : "Vacaciones y ausencias") : "Apuntar vacaciones, ausencia u horario"),
         h(Seg, { T, opts: TIPOS_AUS.map((x) => [x[0], `${x[2]} ${x[1]}`]), value: d.tipo, onChange: (v) => setD((x) => ({ ...x, tipo: v && v.target ? v.target.value : v })) }),
-        MEC_CUPO.some((m) => esDe(d.persona, m)) ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Es mecánico: esos días no tendrá horas para citas de taller.") : null,
+        esHor ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Esos días trabaja con este horario (aunque tenga licencia o vacaciones apuntadas). Al acabar, vuelve solo a su horario normal.")
+          : MEC_CUPO.some((m) => esDe(d.persona, m)) ? h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Es mecánico: esos días no tendrá horas para citas de taller.") : null,
         h(Field, { T, label: "Persona" }, h("input", { "aria-label": "Persona", list: "cal-personas", value: d.persona, onChange: setK("persona"), placeholder: "Nombre", style: I }),
           h("datalist", { id: "cal-personas" }, personas.map((x) => h("option", { key: x, value: x })))),
         h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
           h(Field, { T, label: "Desde" }, h("input", { type: "date", "aria-label": "Desde", value: d.desde, onChange: setK("desde"), style: I })),
           h(Field, { T, label: "Hasta (incluido)" }, h("input", { type: "date", "aria-label": "Hasta", value: d.hasta, min: d.desde, onChange: setK("hasta"), style: I }))),
+        esHor ? h("div", { "data-cal-vac-horario": "1", style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
+          [["a1", "Entra"], ["b1", "Sale"], ["a2", "Vuelve (opcional)"], ["b2", "Sale (opcional)"]].map(([k, l]) => h(Field, { key: k, T, label: l }, h("input", { type: "time", step: 900, "aria-label": l, value: tr[k], onChange: (e) => setTr((x) => ({ ...x, [k]: e.target.value })), style: I })))) : null,
         h(Field, { T, label: "Nota (opcional)" }, h("input", { "aria-label": "Nota", value: d.nota, onChange: setK("nota"), style: I })),
         err ? h("div", { style: { color: T.danger, fontSize: "13px" } }, err) : null,
         h("div", { style: { display: "flex", justifyContent: "space-between", gap: "10px" } },
@@ -924,7 +947,7 @@
         const [hq, va] = await Promise.all([
           sb().from("hq_reservas").select("*").eq("activo", true).or(`and(salida_at.gte.${A},salida_at.lt.${B}),and(devolucion_at.gte.${A},devolucion_at.lt.${B})`).limit(3000),
           sb().from("vacaciones").select("*").eq("anulada", false).lte("desde", keyD(addD(b, -1))).gte("hasta", keyD(a)).limit(500)]);
-        setReservas((hq && hq.data) || []); setVacs((va && va.data) || []);
+        setReservas((hq && hq.data) || []); fijarTemp((va && va.data) || []); setVacs((va && va.data) || []);
         setEntregas(ents.map((x) => ({ ...x, cliente: ((cl && cl.data) || []).find((y) => y.id === x.cliente_id) || null })));
         setCitas(await completar(r.data || []));
       } catch (e) { setErr("No se pudo cargar el calendario: " + (e.message || e)); }
@@ -962,8 +985,8 @@
     const abrirVac = (v) => admin ? setVacEd(v) : setInfo({ titulo: `${tipoAus(v)[2]} ${tipoAus(v)[1]} · ${v.persona}`, color: capaC("vac")[2], lineas: [["Persona", v.persona], ["Desde", fDM(v.desde)], ["Hasta (incluido)", fDM(v.hasta)], ["Nota", v.nota]] });
     const extras = useMemo(() => { const xs = []; const sedeOk = (x) => !sedesOff.has(x || "—");
       if (capas.vac) vacs.forEach((v) => { for (let d = deKey(v.desde), n = 0; keyD(d) <= v.hasta && n < 400; d = addD(d, 1), n++) { const [, , col, bg] = capaC("vac");
-        const [, tl, ti] = tipoAus(v);
-        xs.push({ k: "v" + v.id + keyD(d), dia: keyD(d), orden: -3, txt: `${ti} ${v.persona}`, largo: `${ti} ${tl} · ${v.persona}${v.nota ? " · " + v.nota : ""}`, title: `${tl} de ${v.persona}: del ${fDM(v.desde)} al ${fDM(v.hasta)}${v.nota ? " · " + v.nota : ""}`, color: col, bg, solido: true, attr: { "data-cal-vac": v.id }, onClick: () => abrirVac(v) }); } });
+        const [, tl, ti] = tipoAus(v); const hTxt = esHorario(v) && Array.isArray(v.turnos) ? " " + txtTurnos(v.turnos) : "";
+        xs.push({ k: "v" + v.id + keyD(d), dia: keyD(d), orden: -3, txt: `${ti} ${v.persona}${hTxt}`, largo: `${ti} ${tl} · ${v.persona}${hTxt}${v.nota ? " · " + v.nota : ""}`, title: `${tl} de ${v.persona}: del ${fDM(v.desde)} al ${fDM(v.hasta)}${v.nota ? " · " + v.nota : ""}`, color: col, bg, solido: true, attr: { "data-cal-vac": v.id }, onClick: () => abrirVac(v) }); } });
       if (capas.entregas) entregas.forEach((m) => { const [, , col, bg] = capaC("entregas");
         xs.push({ k: "e" + m.id, dia: m.fecha_entrega, orden: -2, txt: `🔑 Entrega ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""}`, corto: `🔑 ${m.numero}`, largo: `🔑 Entrega comprometida ${m.numero} · ${m.cliente ? nombreCli(m.cliente) : ""} · ${vehTxt(m.vehiculo)}`, title: `Entrega comprometida · ${m.numero} · ${vehTxt(m.vehiculo)}`, color: col, bg, attr: { "data-cal-entrega": m.id }, onClick: () => abrirEnt(m) }); });
       reservas.forEach((r) => {
@@ -994,7 +1017,7 @@
       if (!admin) { window.alert(r.txt + " No se ha movido."); return false; }
       const mot = window.prompt(r.txt + "\n\nPara moverla igualmente, escribe el motivo (queda anotado en la cita):", ""); if (!mot || !mot.trim()) return false; patch.forzada_motivo = mot.trim(); return true; };
     const onMover = async (c, col, m, origen) => { const dur = new Date(c.fin) - new Date(c.inicio); const ini = conMin(col.dia, Math.max(0, m)); const patch = { inicio: ini.toISOString(), fin: new Date(+ini + dur).toISOString() };
-      const finConHoras = (mec) => { if (c.todo_dia) return; const h0 = horasDeMec(c, mecsDe(c)[0] || null); if (!(h0 > 0)) return; const a = ini.getHours() * 60 + ini.getMinutes(); const e = finParaHoras(mec || null, a, h0); if (e > a) patch.fin = conMin(col.dia, e).toISOString(); };
+      const finConHoras = (mec) => { if (c.todo_dia) return; const h0 = horasDeMec(c, mecsDe(c)[0] || null); if (!(h0 > 0)) return; const a = ini.getHours() * 60 + ini.getMinutes(); const e = finParaHoras(mec || null, a, h0, ini); if (e > a) patch.fin = conMin(col.dia, e).toISOString(); };
       // Vista Día: pasar la cita de la columna de un mecánico a la de otro cambia ese mecánico (los demás se quedan)
       if (col.mec !== undefined && origen && origen.mec !== undefined && (col.mec || null) !== (origen.mec || null)) { const cur = mecsDe(c);
         const l = origen.mec ? cur.map((x) => (x === origen.mec ? col.mec : x)).filter(Boolean) : col.mec ? [col.mec, ...cur] : cur;

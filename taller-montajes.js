@@ -653,7 +653,7 @@
   const labDespues = (C, d) => { let x = addDia(d, 1); while (!C.laborable(x)) x = addDia(x, 1); return x; };
   // Mejor tramo libre del mecánico ese día (su jornada menos sus citas), hasta maxMin minutos de trabajo
   function tramoLibre(C, mec, k, citas, maxMin) {
-    const t = C.turnosDe(mec), ini = t[0][0], fin = t[t.length - 1][1];
+    const t = C.turnosDe(mec, k), ini = t[0][0], fin = t[t.length - 1][1];
     const ocup = citas.filter((c) => (c.mecanicos && c.mecanicos.length ? c.mecanicos : [c.mecanico]).includes(mec) && C.keyD(new Date(c.inicio)) === k).map((c) => {
       if (c.todo_dia) return [0, 24 * 60]; const a = new Date(c.inicio), b = new Date(c.fin);
       return [a.getHours() * 60 + a.getMinutes(), C.keyD(b) === k ? b.getHours() * 60 + b.getMinutes() : 24 * 60]; }).sort((x, y) => x[0] - y[0]);
@@ -661,7 +661,7 @@
     ocup.forEach(([a, b]) => { if (a > cur) huecos.push([cur, Math.min(a, fin)]); cur = Math.max(cur, b); });
     if (cur < fin) huecos.push([cur, fin]);
     let mejor = null;
-    huecos.forEach(([a, b]) => { if (b <= a) return; let e = a; while (e < b && C.minTrabajo(mec, a, e) < maxMin) e += 15; const w = C.minTrabajo(mec, a, e);
+    huecos.forEach(([a, b]) => { if (b <= a) return; let e = a; while (e < b && C.minTrabajo(mec, a, e, k) < maxMin) e += 15; const w = C.minTrabajo(mec, a, e, k);
       if (w >= 60 && (!mejor || w > mejor.min)) mejor = { a, b: e, min: w }; });
     return mejor;
   }
@@ -723,7 +723,7 @@
     return ok;
   }
   // Recorta un bloque para que su trabajo sea como mucho h horas
-  const recortar = (C, o, h) => { if (o.horas <= h) return o; let e = o.a; while (C.minTrabajo(o.mec, o.a, e) < h * 60) e += 15; return { ...o, b: e, horas: h }; };
+  const recortar = (C, o, h) => { if (o.horas <= h) return o; let e = o.a; while (C.minTrabajo(o.mec, o.a, e, o.k) < h * 60) e += 15; return { ...o, b: e, horas: h }; };
   async function proponerReparto(C, m, horasFalta) {
     const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
     const desde = labDespues(C, hoy);
@@ -771,11 +771,11 @@
     const guardarHoras = async () => { const x = horas === "" ? null : num(horas); if (horas !== "" && (x == null || x < 0)) { setMsg("Horas no válidas."); return; }
       const { error } = await sb().from("montajes").update({ horas_montaje: x }).eq("id", m.id); if (error) { setMsg("No se pudo guardar: " + error.message); return; } setMsg("Horas guardadas."); onChanged && onChanged(); };
     // formulario de un bloque
-    const nuevo = () => { const mec = m.mecanico && C.MEC_CUPO.includes(m.mecanico) ? m.mecanico : C.MEC_CUPO[0]; const b = C.bloquesDe(mec)[0];
-      const hoy = new Date(); let d = hoy; while (!C.laborable(d)) d = new Date(+d + 864e5);
+    const nuevo = () => { const mec = m.mecanico && C.MEC_CUPO.includes(m.mecanico) ? m.mecanico : C.MEC_CUPO[0];
+      const hoy = new Date(); let d = hoy; while (!C.laborable(d)) d = new Date(+d + 864e5); const b = C.bloquesDe(mec, d)[0];
       setF({ fecha: C.keyD(d), mecanico: mec, desde: hhmm(b[0]), hasta: hhmm(b[1]), horas: "" }); setAviso(null); setMotivo(""); setMsg(""); };
     const fijar = (patch) => { setAviso(null); setF((x) => ({ ...x, ...patch })); };
-    const hTrab = f ? C.minTrabajo(f.mecanico, aMin(f.desde), aMin(f.hasta)) / 60 : 0;
+    const hTrab = f ? C.minTrabajo(f.mecanico, aMin(f.desde), aMin(f.hasta), f.fecha) / 60 : 0;
     const horasF = f ? Math.round(hTrab * 100) / 100 : 0; // las horas del bloque son siempre su duración de trabajo
     const reservar = async (forzado) => {
       setMsg(""); const a = C.conMin(C.deKey(f.fecha), aMin(f.desde)), b = C.conMin(C.deKey(f.fecha), aMin(f.hasta));
@@ -787,7 +787,7 @@
         const { data: sol } = await sb().from("citas").select("id,inicio,fin").contains("mecanicos", [f.mecanico]).eq("estado", "programada").lt("inicio", b.toISOString()).gt("fin", a.toISOString()).limit(5);
         const fuera = !C.enHorario(a, b, f.mecanico);
         if (!r.ok) { setAviso({ txt: r.txt, cupo: true, mecLibres: r.mecLibres || [] }); return; }
-        if ((sol || []).length || fuera) { setAviso({ txt: [fuera ? `Fuera del horario de ${f.mecanico} (${C.txtTurnos(C.turnosDe(f.mecanico))}).` : null, (sol || []).length ? `${f.mecanico} ya tiene otra cita a esa hora (${sol.map((x) => `${hhmm(new Date(x.inicio).getHours() * 60 + new Date(x.inicio).getMinutes())}–${hhmm(new Date(x.fin).getHours() * 60 + new Date(x.fin).getMinutes())}`).join(", ")}).` : null].filter(Boolean).join(" "), solo: true }); return; }
+        if ((sol || []).length || fuera) { setAviso({ txt: [fuera ? `Fuera del horario de ${f.mecanico} (${C.txtTurnos(C.turnosDe(f.mecanico, f.fecha))}).` : null, (sol || []).length ? `${f.mecanico} ya tiene otra cita a esa hora (${sol.map((x) => `${hhmm(new Date(x.inicio).getHours() * 60 + new Date(x.inicio).getMinutes())}–${hhmm(new Date(x.fin).getHours() * 60 + new Date(x.fin).getMinutes())}`).join(", ")}).` : null].filter(Boolean).join(" "), solo: true }); return; }
       }
       setTrab(true);
       const v = m.vehiculo || {};
@@ -822,7 +822,7 @@
         h("span", { style: { width: "70px", fontWeight: 700 } }, c.mecanico || "—"),
         h("span", { style: { color: T.inkSoft, flex: 1 } }, `${fmtH(Number(c.horas_estimadas) || 0)}`, c.estado === "realizada" ? " · ✓ hecho" : c.estado === "anulada" ? " · anulado" : "", c.forzada_motivo ? ` · forzado: ${c.forzada_motivo}` : ""),
         c.estado === "programada" ? h("button", { "data-vn-bloque-anular": c.id, onClick: () => anular(c), style: { ...btn(T, "s"), padding: "2px 8px", fontSize: "12px", color: T.inkSoft } }, "Anular") : null); };
-    const bq = f ? C.bloquesDe(f.mecanico) : [];
+    const bq = f ? C.bloquesDe(f.mecanico, f.fecha) : [];
     return h(Box, { T }, h("div", { "data-vn-plan": "1" },
       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" } }, h(Lbl, { T }, montado ? (esVO(m) ? "Horas de taller" : "Horas del montaje") : esVO(m) ? "Planificar taller · preparación y montaje" : "Planificar montaje · huecos del taller"),
         h("button", { onClick: () => irA("calendario", { acllar_cal_ir: vivas.length ? vivas[0].inicio : new Date().toISOString() }), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Ver calendario →")),
@@ -840,15 +840,15 @@
       f ? h("div", { "data-vn-plan-form": "1", style: { marginTop: "10px", background: T.bg, borderRadius: "10px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" } },
           h(Field, { T, label: "Día" }, h("input", { type: "date", "aria-label": "Día del bloque", value: f.fecha, onChange: (e) => fijar({ fecha: e.target.value }), style: { ...I, width: "auto" } })),
-          h(Field, { T, label: "Mecánico" }, h("select", { "aria-label": "Mecánico del bloque", value: f.mecanico, onChange: (e) => { const mec = e.target.value; const b = C.bloquesDe(mec)[0]; fijar({ mecanico: mec, desde: hhmm(b[0]), hasta: hhmm(b[1]), horas: "" }); }, style: { ...I, width: "auto" } }, C.MEC_CUPO.map((x) => h("option", { key: x, value: x }, x)))),
+          h(Field, { T, label: "Mecánico" }, h("select", { "aria-label": "Mecánico del bloque", value: f.mecanico, onChange: (e) => { const mec = e.target.value; const b = C.bloquesDe(mec, f.fecha)[0]; fijar({ mecanico: mec, desde: hhmm(b[0]), hasta: hhmm(b[1]), horas: "" }); }, style: { ...I, width: "auto" } }, C.MEC_CUPO.map((x) => h("option", { key: x, value: x }, x)))),
           h(Field, { T, label: "Desde" }, h("input", { type: "time", step: 900, "aria-label": "Desde", value: f.desde, onChange: (e) => fijar({ desde: e.target.value, horas: "" }), style: { ...I, width: "auto" } })),
           h(Field, { T, label: "Hasta" }, h("input", { type: "time", step: 900, "aria-label": "Hasta", value: f.hasta, onChange: (e) => fijar({ hasta: e.target.value, horas: "" }), style: { ...I, width: "auto" } })),
           h(Field, { T, label: "Horas de trabajo" }, h("input", { type: "number", min: 0, step: 0.25, "aria-label": "Horas de trabajo del bloque", value: f.horas !== "" ? f.horas : String(Math.round(hTrab * 100) / 100),
-            onChange: (e) => { const v = e.target.value, x = num(v); fijar(x > 0 && C.finParaHoras ? { horas: v, hasta: hhmm(C.finParaHoras(f.mecanico, aMin(f.desde), x)) } : { horas: v }); }, onBlur: () => fijar({ horas: "" }), style: { ...I, width: "80px" } }))),
+            onChange: (e) => { const v = e.target.value, x = num(v); fijar(x > 0 && C.finParaHoras ? { horas: v, hasta: hhmm(C.finParaHoras(f.mecanico, aMin(f.desde), x, f.fecha)) } : { horas: v }); }, onBlur: () => fijar({ horas: "" }), style: { ...I, width: "80px" } }))),
         h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
           [["1", "Hueco 1", bq[0]], ["2", "Hueco 2", bq[1]], ["dia", "Día entero", [bq[0][0], bq[1][1]]]].map(([k, l, [a, b]]) =>
             h("button", { key: k, type: "button", "data-vn-hueco": k, onClick: () => fijar({ desde: hhmm(a), hasta: hhmm(b), horas: "" }), style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, `${l} · ${C.txtTurnos([[a, b]])}`)),
-          h("span", { style: { fontSize: "12px", color: T.inkSoft, alignSelf: "center" } }, `Horario de ${f.mecanico}: ${C.txtTurnos(C.turnosDe(f.mecanico))}`)),
+          h("span", { style: { fontSize: "12px", color: T.inkSoft, alignSelf: "center" } }, `Horario de ${f.mecanico}: ${C.txtTurnos(C.turnosDe(f.mecanico, f.fecha))}`)),
         aviso ? h("div", { "data-vn-plan-aviso": aviso.cupo ? "cupo" : aviso.solo ? "aviso" : "error", style: { border: `1px solid ${aviso.cupo ? T.danger : T.warn}`, background: aviso.cupo ? "#FEF2F2" : "#FFFBEB", color: aviso.cupo ? "#991B1B" : "#92400E", borderRadius: "10px", padding: "8px 10px", fontSize: "13px", display: "flex", flexDirection: "column", gap: "6px" } },
           h("b", null, (aviso.cupo ? "⛔ " : "⚠ ") + aviso.txt),
           aviso.cupo && aviso.mecLibres.length ? h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" } }, h("span", null, "Con hueco ese día:"), aviso.mecLibres.map((x) => h("button", { key: x, type: "button", onClick: () => { const b = C.bloquesDe(x)[0]; fijar({ mecanico: x, desde: hhmm(b[0]), hasta: hhmm(b[1]), horas: "" }); }, style: { ...btn(T, "s"), padding: "3px 10px", fontSize: "12px" } }, "Pasar a " + x))) : null,
