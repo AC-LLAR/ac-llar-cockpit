@@ -668,33 +668,43 @@
   // Accesorios que se facturan aparte: el comercial indica en qué pedido de servicio de BC están, para montarlos en este vehículo
   // Al guardar el número (y con «Actualizar desde el pedido») se leen sus líneas en BC (solo lectura) y se añaden como
   // accesorios a montar los productos que falten; además, el servidor lo revisa solo cada 10 minutos. Nunca se borra nada.
+  // Vale un pedido u oferta de SERVICIO (PSERV26-0495) o un pedido de VENTA (PV26/01/442; también escrito PV26-01-442).
+  const normPedidoAcc = (s) => { const x = String(s || "").trim().toUpperCase().replace(/\s+/g, ""); const k = x.match(/^PV(\d{2})[\/-](\d{2})[\/-](\d+)$/); return k ? `PV${k[1]}/${k[2]}/${k[3]}` : x; };
+  const esPedidoVenta = (s) => /^PV\d{2}\/\d{2}\/\d+$/.test(normPedidoAcc(s));
   function PedidoAccesorios({ T, m, upd, trab, recargar }) {
     const I = inp(T); const [txt, setTxt] = useState(m.pedido_servicio_bc || ""); const [doc, setDoc] = useState(undefined);
-    const [leyendo, setLeyendo] = useState(false); const [res, setRes] = useState("");
-    useEffect(() => { setTxt(m.pedido_servicio_bc || ""); setRes(""); }, [m.id, m.pedido_servicio_bc]);
+    const [leyendo, setLeyendo] = useState(false); const [res, setRes] = useState(""); const [info, setInfo] = useState(null);
+    const venta = esPedidoVenta(m.pedido_servicio_bc);
+    useEffect(() => { setTxt(m.pedido_servicio_bc || ""); setRes(""); setInfo(null); }, [m.id, m.pedido_servicio_bc]);
     const traer = async () => {
       setLeyendo(true); setRes("");
       try {
         const { data, error } = await sb().functions.invoke("bc-pedido-accesorios", { body: { montaje_id: m.id } });
         const r = ((data && data.resultado) || [])[0];
-        if (error || !data || data.ok === false || (r && r.error)) setRes("No se pudo leer el pedido en BC. Prueba de nuevo en un rato.");
+        if (r && !r.error) setInfo(r);
+        if (r && r.error === "es_el_del_vehiculo") setRes("Ese es el pedido de venta del propio vehículo: sus extras ya vienen de la factura. Escribe el pedido de los accesorios.");
+        else if (error || !data || data.ok === false || (r && r.error)) setRes("No se pudo leer el pedido en BC. Prueba de nuevo en un rato.");
+        else if (r && r.noExiste) setRes("No existe ese pedido de venta en BC (ni abierto ni facturado). Revisa el número.");
         else if (!r || !r.lineas) setRes("El pedido no tiene productos en BC (o ya se facturó).");
         else setRes(r.extras ? `${r.extras} accesorio${r.extras > 1 ? "s" : ""} añadido${r.extras > 1 ? "s" : ""} desde el pedido.` : "Al día: no hay accesorios nuevos en el pedido.");
         if (r && r.extras && recargar) await recargar();
       } catch (e) { setRes("No se pudo leer el pedido en BC."); }
       setLeyendo(false);
     };
-    const guardar = async (v) => { const ok = await upd({ pedido_servicio_bc: v || null }, v ? `Accesorios: pedido de servicio ${v}.` : "Pedido de servicio quitado."); if (ok && v) await traer(); };
-    useEffect(() => { let vivo = true; setDoc(undefined); if (!m.pedido_servicio_bc) return;
+    const guardar = async (v) => { const ok = await upd({ pedido_servicio_bc: v || null }, v ? `Accesorios: ${esPedidoVenta(v) ? "pedido de venta" : "pedido de servicio"} ${v}.` : "Pedido de accesorios quitado."); if (ok && v) await traer(); };
+    useEffect(() => { let vivo = true; setDoc(undefined); if (!m.pedido_servicio_bc || esPedidoVenta(m.pedido_servicio_bc)) return;
       sb().from("bc_servicio").select("tipo,no,estado,cliente_nombre,importe_iva,activo").eq("no", m.pedido_servicio_bc).limit(1).then(({ data }) => { if (vivo) setDoc((data || [])[0] || null); });
       return () => { vivo = false; }; }, [m.pedido_servicio_bc]);
-    const v = txt.trim().toUpperCase().replace(/\s+/g, ""), cambia = (v || null) !== (m.pedido_servicio_bc || null);
+    const v = normPedidoAcc(txt), cambia = (v || null) !== (m.pedido_servicio_bc || null);
     return h("div", { "data-vn-pedido-acc": m.pedido_servicio_bc || "", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "13.5px" } },
-      h("span", { style: { color: T.inkSoft } }, "Accesorios en pedido de servicio:"),
-      h("input", { "aria-label": "Pedido de servicio de los accesorios", value: txt, onChange: (e) => setTxt(e.target.value), placeholder: "p. ej. PSERV26-0495", style: { ...I, width: "170px", padding: "6px 9px", fontFamily: "'JetBrains Mono', monospace", textTransform: "uppercase" } }),
+      h("span", { style: { color: T.inkSoft } }, "Accesorios en pedido (de servicio o de venta):"),
+      h("input", { "aria-label": "Pedido de servicio de los accesorios", title: "Pedido u oferta de servicio (PSERV26-0495) o pedido de venta (PV26/01/442)", value: txt, onChange: (e) => setTxt(e.target.value), placeholder: "PSERV26-0495 o PV26/01/442", style: { ...I, width: "170px", padding: "6px 9px", fontFamily: "'JetBrains Mono', monospace", textTransform: "uppercase" } }),
       cambia ? h("button", { "data-vn-pedido-acc-ok": "1", disabled: trab || leyendo, onClick: () => guardar(v), style: { ...btn(T, "p"), padding: "6px 12px" } }, "Guardar") : null,
       !cambia && m.pedido_servicio_bc ? h("button", { "data-vn-pedido-acc-traer": "1", disabled: trab || leyendo, onClick: traer, title: "Lee el pedido en BC y añade los accesorios que falten (también se hace solo cada 10 minutos)", style: { ...btn(T), padding: "6px 12px" } }, leyendo ? "Leyendo BC…" : "↻ Actualizar desde el pedido") : null,
-      !cambia && m.pedido_servicio_bc ? (doc === undefined ? h("span", { style: { color: T.inkFaint, fontSize: "12.5px" } }, "Comprobando en BC…")
+      !cambia && m.pedido_servicio_bc && venta ? h("span", { "data-vn-pedido-acc-venta": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, info
+          ? `Pedido de venta de ${info.cliente || "—"}${info.importe != null ? " · " + eur(info.importe) + " IVA incl." : ""}${info.abierto === false ? " · ya facturado" + (info.facturas && info.facturas.length ? " (" + info.facturas.join(", ") + ")" : "") : ""}`
+          : "Pedido de venta · se revisa en BC cada 10 minutos")
+      : !cambia && m.pedido_servicio_bc ? (doc === undefined ? h("span", { style: { color: T.inkFaint, fontSize: "12.5px" } }, "Comprobando en BC…")
         : doc ? h("span", { "data-vn-pedido-acc-bc": "1", style: { fontSize: "12.5px", color: T.inkSoft } }, `${doc.tipo === "oferta" ? "Oferta" : "Pedido"} de ${doc.cliente_nombre || "—"}${doc.importe_iva != null ? " · " + eur(doc.importe_iva) + " IVA incl." : ""}${doc.activo === false ? " · ya no está abierto en BC (¿facturado?)" : ""}`)
         : h(Chip, { c: "ambar" }, "No aparece en BC (revisa el número o espera a la próxima sincronización)")) : null,
       res ? h("span", { "data-vn-pedido-acc-res": "1", style: { fontSize: "12.5px", color: T.inkSoft, flexBasis: "100%" } }, res) : null);
