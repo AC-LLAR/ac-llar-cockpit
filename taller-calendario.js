@@ -121,8 +121,11 @@
   const HORARIOS = { Carlos: [[6 * 60, 14 * 60]] };
   const TURNOS_TODOS = [[6 * 60, 14 * 60], [15 * 60, 17 * 60]];    // cuando no hay mecánico: cualquiera de los horarios
   // dia (Date o "aaaa-mm-dd"), si se da: aplica el horario provisional del mecánico para ese día, si lo tiene
+  const COMIDA = [14 * 60, 15 * 60]; // franja de comida: no se trabaja (ya está fuera de todos los turnos)
+  // Quita la comida de unos tramos (p. ej. un horario provisional de 8 a 17 pasa a 8–14 y 15–17)
+  const sinComida = (t) => t.flatMap(([a, b]) => (b <= COMIDA[0] || a >= COMIDA[1] ? [[a, b]] : [[a, COMIDA[0]], [COMIDA[1], b]].filter(([x, y]) => y > x)));
   const turnosDe = (m, dia) => { if (m && dia) { const k = typeof dia === "string" ? dia : keyD(dia);
-      const t = Object.values(H_TEMP).find((v) => !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m) && Array.isArray(v.turnos) && v.turnos.length); if (t) return t.turnos; }
+      const t = Object.values(H_TEMP).find((v) => !v.anulada && v.desde <= k && v.hasta >= k && esDe(v.persona, m) && Array.isArray(v.turnos) && v.turnos.length); if (t) return sinComida(t.turnos); }
     return m ? HORARIOS[m] || TURNOS : TURNOS_TODOS; };
   // Minutos de trabajo del mecánico entre a y b (minutos del día), descontando la parada de mediodía
   const minTrabajo = (m, a, b, dia) => turnosDe(m, dia).reduce((t, [x, y]) => t + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
@@ -275,6 +278,11 @@
           h("span", { style: { position: "absolute", left: "-5px", top: "-6px", width: "10px", height: "10px", borderRadius: "50%", background: "#DC2626" } })) : null),
         // citas
         porCol.map((lista, ci) => carriles(lista).map((c) => bloque(c, ci, c._s, c._e))),
+        // franja de comida (14:00–15:00): nadie trabaja; va por encima de las citas, que quedan partidas (13–17 = 13–14 y 15–17)
+        cols.map((col, ci) => laborable(col.dia) && COMIDA[1] > H0 * 60 && COMIDA[0] < H1 * 60 ? h("div", { key: "comida" + ci, "data-cal-comida": ci, title: "Comida (14:00–15:00): no se trabaja. Las horas de las citas no cuentan esta franja.",
+          style: { position: "absolute", left: izq(ci), width: ancho, top: topDe(COMIDA[0]) + "px", height: topDe(COMIDA[1]) - topDe(COMIDA[0]) + "px", zIndex: 3, pointerEvents: "none", boxSizing: "border-box",
+            background: "repeating-linear-gradient(135deg, rgba(228,232,239,.94) 0 7px, rgba(214,219,228,.94) 7px 14px)", borderTop: `1px solid ${T.border}`, borderBottom: `1px solid ${T.border}`,
+            display: "flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: 800, color: T.inkSoft, letterSpacing: ".04em" } }, "🍽 COMIDA") : null),
         fantasma,
         drag && drag.modo === "crear" ? h("div", { style: { position: "absolute", left: izq(drag.ci), width: ancho, top: topDe(drag.m0) + "px", height: topDe(drag.m1) - topDe(drag.m0) + "px", background: "rgba(59,91,255,.18)", border: `2px solid ${T.rust}`, borderRadius: "7px", boxSizing: "border-box", zIndex: 6, pointerEvents: "none", fontSize: "11.5px", fontWeight: 800, color: T.rust, padding: "2px 6px" } },
           `${txtHora(drag.m0)}–${txtHora(drag.movido ? drag.m1 : drag.m0 + DUR_DEF)}`) : null));
