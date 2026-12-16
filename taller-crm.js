@@ -595,7 +595,7 @@
     const pat = `%${s}%`;
     const orCrm = [`nombre.ilike.${pat}`, `apellidos.ilike.${pat}`, `email.ilike.${pat}`, `nif.ilike.${pat}`, `bc_no.ilike.${pat}`];
     const orBc = [`nombre.ilike.${pat}`, `email.ilike.${pat}`, `nif.ilike.${pat}`, `no.ilike.${pat}`];
-    if (dig.length >= 3) { orCrm.push(`tels.ilike.%${dig}%`); orBc.push(`tels.ilike.%${dig}%`); }
+    if (dig.length >= 3 && /^[\d\s+().-]+$/.test(s)) { orCrm.push(`tels.ilike.%${dig}%`); orBc.push(`tels.ilike.%${dig}%`); }
     const [a, b] = await Promise.all([
       sb().from("crm_clientes").select("*").or(orCrm.join(",")).limit(10),
       sb().from("bc_clientes").select("no,nombre,telefono,movil,email,direccion,cp,ciudad,provincia,nif").or(orBc.join(",")).limit(12),
@@ -2138,12 +2138,21 @@
     const setC = (f) => (e) => setCli((x) => ({ ...x, [f]: e.target.value }));
     const setKk = (f) => (e) => setK((x) => ({ ...x, [f]: e.target.value }));
     // Datos leídos de la foto del permiso o de la ficha técnica
-    const fotoDoc = useRef(null); const [docLeido, setDocLeido] = useState("");
+    const fotoDoc = useRef(null); const [docLeido, setDocLeido] = useState(""); const [docSug, setDocSug] = useState([]);
     const usarDoc = (d) => {
       fotoDoc.current = d.file || null;
       if (d.modelo || d.matricula || d.bastidor) { setVehSel(null); setVeh({ modelo: d.modelo || "", matricula: d.matricula || "", bastidor: d.bastidor || "" }); }
       if (!sel) { setCli((x) => ({ ...x, nombre: d.nombre || x.nombre, apellidos: d.apellidos || x.apellidos })); setQ(d.matricula || d.bastidor || [d.nombre, d.apellidos].filter(Boolean).join(" ")); }
-      setDocLeido(sel ? "Vehículo rellenado con lo leído (el cliente ya estaba elegido)." : "Rellenado con lo leído. Si ya es cliente, aparece arriba al buscar por la matrícula: elígelo. Si no, completa teléfono o email.");
+      setDocLeido(sel ? "Vehículo rellenado con lo leído (el cliente ya estaba elegido)." : "Rellenado con lo leído. Si ya es cliente, aparece abajo: elígelo. Si no, completa teléfono o email.");
+      // Clientes que encajan con el documento: por matrícula o bastidor exactos y por nombre (sin tildes, en cualquier orden)
+      setDocSug([]);
+      if (!sel) (async () => { try {
+        const r = await sb().rpc("buscar_cliente_doc", { p_nombre: [d.nombre, d.apellidos].filter(Boolean).join(" "), p_matricula: d.matricula || null, p_bastidor: d.bastidor || null });
+        const xs = (r.data || []).filter((x) => x && x.fila); if (!xs.length) return;
+        const top = Math.max(...xs.map((x) => x.puntos || 0));
+        setDocSug(xs.filter((x) => x.puntos >= Math.max(40, top - 15)).map((x) => ({ k: (x.tipo === "crm" ? "crm:" + x.fila.id : "bc:" + x.fila.no), tipo: x.tipo, ...(x.tipo === "crm" ? { c: x.fila } : { bc: x.fila }),
+          motivo: /vehiculo/.test(x.motivos || "") ? (/nombre/.test(x.motivos) ? "mismo vehículo y nombre" : "mismo vehículo") : x.puntos >= 55 ? "mismo nombre" : "nombre parecido" })));
+      } catch (e) {} })();
     };
     // La foto del documento se guarda en el caso (o en la garantía) al crearlo
     const guardarFotoDoc = async (caso, gid) => { const f = fotoDoc.current; if (!f) return; try {
@@ -2199,6 +2208,11 @@
           h("span", null, h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "Cliente: "), h("b", null, sel.tipo === "crm" ? nombreCli(sel.c) : sel.bc.nombre), " ", (sel.tipo === "crm" ? sel.c.bc_no : sel.bc.no) ? h("span", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px", color: T.inkSoft } }, sel.tipo === "crm" ? sel.c.bc_no : sel.bc.no) : h(Chip, { c: "ambar" }, "sin alta en BC")),
           h("button", { onClick: () => setSel(null), style: btn(T, "s") }, "Cambiar"))
           : h(React.Fragment, null,
+            docSug.length ? h("div", { "data-crm-doc-sug": String(docSug.length), style: { border: "2px solid #4ADE80", borderRadius: "10px", overflow: "hidden" } },
+              h("div", { style: { fontSize: "11px", fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: "#166534", background: "#DCFCE7", padding: "6px 12px" } }, `📄 Según el documento leído, puede ser${docSug.length > 1 ? " uno de estos" : ""}`),
+              docSug.map((r) => h("div", { key: r.k, "data-crm-doc-sug-item": r.tipo === "crm" ? r.c.id : r.bc.no },
+                h("div", { style: { fontSize: "11.5px", color: "#166534", fontWeight: 700, padding: "4px 12px 0" } }, r.motivo),
+                h(ResultadoCliente, { T, r, cta: "Usar", onPick: (x) => setSel(x) })))) : null,
             h(Field, { T, label: "1 · Escribe el teléfono, el nombre o la matrícula: si ya es cliente, aparece aquí" }, h("input", { type: "search", value: q, onChange: (e) => setQ(e.target.value), autoFocus: true, style: { ...I, borderColor: T.rust } })),
             res.length ? h("div", { style: { border: `1px solid ${T.border}`, borderRadius: "10px", overflow: "hidden", marginTop: "-6px" } },
               h("div", { style: { fontSize: "11px", fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: T.inkSoft, background: T.bg, padding: "6px 12px" } }, `Clientes que coinciden · ${res.length}`),
