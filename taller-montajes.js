@@ -210,6 +210,9 @@
       h("div", { style: { width: `${p.total ? Math.round((p.montados / p.total) * 100) : 0}%`, height: "100%", background: p.total && p.montados === p.total ? CH.verde.fg : T.rust } })),
     h("span", { style: { fontSize: "12px", fontWeight: 800, whiteSpace: "nowrap" } }, p.total ? `${p.montados}/${p.total}` : "sin extras"));
 
+  // Prioridad de cada vehículo (la misma tabla que usa el calendario para sugerir trabajos: clave "m:<id>")
+  const PRIOS = [["urgente", "Urgente", "#DC2626"], ["alta", "Alta", "#E98300"], ["normal", "Normal", "#64748B"], ["baja", "Baja", "#A3ACB3"]];
+  const prioIdx = (p) => Math.max(0, PRIOS.findIndex((x) => x[0] === (p || "normal")));
   // =====================================================================
   function MontajesView({ T, F, tipo = "nuevo" }) {
     const vo = tipo === "ocasion";
@@ -218,18 +221,28 @@
     const [vista, setVista] = useState("curso"); const [txt, setTxt] = useState("");
     const [abierto, setAbierto] = useState(() => { try { const x = localStorage.getItem("acllar_montaje_abrir"); if (x) localStorage.removeItem("acllar_montaje_abrir"); return x || null; } catch (e) { return null; } });
     const [nuevo, setNuevo] = useState(false); const [fichaId, setFichaId] = useState(null);
+    const [prios, setPrios] = useState({}); const [menuPrio, setMenuPrio] = useState(null);
+    useEffect(() => { if (!menuPrio) return; const f = () => setMenuPrio(null); window.addEventListener("click", f); return () => window.removeEventListener("click", f); }, [menuPrio]);
     useEffect(() => { const f = (e) => { if (!e || e.detail !== (vo ? "ocasion" : "montajes")) return; try { const x = localStorage.getItem("acllar_montaje_abrir"); if (x) { localStorage.removeItem("acllar_montaje_abrir"); setAbierto(x); } } catch (y) {} };
       window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
     const rol = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
     const sinAcceso = rol && !["admin", "taller", "comercial"].includes(rol);
+    const ponePrio = !rol || ["admin", "taller"].includes(rol);
+    const prioDeM = (m) => prios["m:" + m.id] || "normal";
+    const ponerPrio = async (m, p) => { setMenuPrio(null); const antes = prios["m:" + m.id]; setPrios((x) => ({ ...x, ["m:" + m.id]: p }));
+      const { error } = await sb().from("taller_prioridades").upsert({ clave: "m:" + m.id, prioridad: p, updated_at: new Date().toISOString() });
+      if (error) { setPrios((x) => ({ ...x, ["m:" + m.id]: antes })); setError("No se pudo guardar la prioridad: " + error.message); }
+      else anotar(m, `Prioridad: ${(PRIOS.find((x) => x[0] === p) || ["", p])[1]}.`); };
     const cargar = async () => {
       if (!sb() || sinAcceso) { setCargando(false); return; }
-      const [a, b, c, k] = await Promise.all([
+      const [a, b, c, k, pr] = await Promise.all([
         sb().from("montajes").select("*, cliente:crm_clientes(id,nombre,apellidos,telefono,movil,tipo_cliente,bc_no)").eq("archivado", false).order("created_at", { ascending: false }).limit(2000),
         sb().from("montaje_extras").select("id,montaje_id,estado,montado_at,pieza,created_at,bc_linea").limit(20000),
         sb().from("citas").select("id,montaje_id,tipo,estado,inicio,horas_estimadas").not("montaje_id", "is", null).eq("tipo", "taller").limit(5000),
         vo ? sb().from("vo_checklist").select("montaje_id,codigo,resultado").limit(20000) : Promise.resolve({ data: [] }),
+        sb().from("taller_prioridades").select("clave,prioridad").like("clave", "m:%"),
       ]);
+      if (pr && !pr.error) setPrios(Object.fromEntries((pr.data || []).map((x) => [x.clave, x.prioridad])));
       if (a.error) setError("No se pudieron cargar los expedientes: " + a.error.message); else { setLista(a.data || []); setExtras(b.data || []); setBloques((c && c.data) || []); setChecks((k && k.data) || []); setError(""); }
       setCargando(false);
     };
@@ -239,13 +252,22 @@
     const filtrados = lista.filter((m) => (m.tipo || "nuevo") === tipo).filter((m) => !q || [m.numero, m.comercial, m.mecanico, vehTxt(m.vehiculo), m.vehiculo && m.vehiculo.bastidor, m.vehiculo && m.vehiculo.flota, m.cliente && nombreCli(m.cliente)].join(" ").toLowerCase().includes(q));
     const ex = (m) => extras.filter((x) => x.montaje_id === m.id);
     const enCurso = filtrados.filter((m) => !est(m.estado).fin);
-    const col = (k) => enCurso.filter((m) => (k === "comp" ? m.estado.startsWith("comp_") : k === "vendido" ? ["senado", "pagado", "en_montaje"].includes(m.estado) : m.estado === k)).sort((a, b) => String(a.fecha_entrega || "9999").localeCompare(String(b.fecha_entrega || "9999")));
+    const col = (k) => enCurso.filter((m) => (k === "comp" ? m.estado.startsWith("comp_") : k === "vendido" ? ["senado", "pagado", "en_montaje"].includes(m.estado) : m.estado === k)).sort((a, b) => prioIdx(prioDeM(a)) - prioIdx(prioDeM(b)) || String(a.fecha_entrega || "9999").localeCompare(String(b.fecha_entrega || "9999")));
     const Tarjeta = (m) => { const xs = ex(m), av = avisos(m, xs, bloques), pl = planInfo(m, bloques);
       const p = esVO(m) && ["preparacion", "listo_venta"].includes(m.estado) ? progreso(xs.filter((x) => x.clase !== "extra")) : progreso(xs);
       const nChk = esVO(m) ? revisadosVO(checks.filter((c) => c.montaje_id === m.id), xs) : 0;
-      return h("div", { key: m.id, "data-vn-card": m.numero, role: "button", tabIndex: 0, className: "acl-tarjeta" + (esNueva(m) ? " acl-es-nueva" : ""), onClick: () => setAbierto(m.id), onKeyDown: (e) => { if (e.key === "Enter") setAbierto(m.id); }, style: { textAlign: "left", cursor: "pointer", background: T.surface, border: `1px solid ${av.some((a) => a.c === "rojo") ? CH.rojo.bd : T.border}`, borderRadius: "12px", padding: "10px 12px", display: "flex", flexDirection: "column", gap: "6px", fontFamily: "inherit", color: T.ink } },
+      return h("div", { key: m.id, "data-vn-card": m.numero, role: "button", tabIndex: 0, className: "acl-tarjeta" + (esNueva(m) ? " acl-es-nueva" : ""), onClick: () => setAbierto(m.id), onKeyDown: (e) => { if (e.key === "Enter") setAbierto(m.id); }, style: { textAlign: "left", cursor: "pointer", background: T.surface, border: `1px solid ${av.some((a) => a.c === "rojo") ? CH.rojo.bd : T.border}`, borderRadius: "12px", padding: "10px 12px", display: "flex", flexDirection: "column", gap: "6px", fontFamily: "inherit", color: T.ink, ...(["urgente", "alta"].includes(prioDeM(m)) ? { borderLeft: `4px solid ${PRIOS[prioIdx(prioDeM(m))][2]}` } : {}) } },
         esNueva(m) ? h("div", null, h(ChipNueva, { x: m, borde: 12 })) : null,
-        h("div", { style: { display: "flex", justifyContent: "space-between", gap: "6px" } }, h("b", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, m.numero, esVO(m) && (m.vehiculo || {}).flota ? " · " + m.vehiculo.flota : ""), h("span", { style: { fontSize: "12px", color: T.inkSoft } }, m.comercial || "")),
+        h("div", { style: { display: "flex", justifyContent: "space-between", gap: "6px", alignItems: "center" } }, h("b", { style: { fontFamily: "'JetBrains Mono', monospace", fontSize: "12px" } }, m.numero, esVO(m) && (m.vehiculo || {}).flota ? " · " + m.vehiculo.flota : ""),
+          h("span", { style: { display: "inline-flex", gap: "6px", alignItems: "center" } }, h("span", { style: { fontSize: "12px", color: T.inkSoft } }, m.comercial || ""), (() => { const pk = prioDeM(m), [, pl, pc] = PRIOS[prioIdx(pk)], marcada = pk !== "normal";
+            return h("span", { style: { position: "relative" } },
+              h("button", { "data-vn-prio": pk, "aria-label": `Prioridad: ${pl}`, title: ponePrio ? `Prioridad: ${pl} (pulsa para cambiarla)` : `Prioridad: ${pl}`, disabled: !ponePrio,
+                onClick: (e) => { e.stopPropagation(); setMenuPrio(menuPrio === m.id ? null : m.id); }, onKeyDown: (e) => e.stopPropagation(),
+                style: { border: `1px solid ${marcada ? pc : T.border}`, background: marcada ? pc : "transparent", color: marcada ? "#fff" : T.inkFaint, borderRadius: "6px", padding: "1px 6px", fontSize: "11.5px", fontWeight: 800, cursor: ponePrio ? "pointer" : "default", lineHeight: "16px" } },
+                "⚑", marcada ? " " + pl : ""),
+              menuPrio === m.id ? h("div", { "data-vn-prio-menu": m.numero, onClick: (e) => e.stopPropagation(), style: { position: "absolute", right: 0, top: "22px", zIndex: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "10px", boxShadow: "0 8px 24px rgba(15,27,46,.18)", padding: "6px", display: "flex", flexDirection: "column", gap: "4px", minWidth: "120px" } },
+                PRIOS.map(([k, l, c]) => h("button", { key: k, "data-vn-prio-set": k, onClick: () => ponerPrio(m, k), style: { display: "flex", alignItems: "center", gap: "6px", border: "none", background: k === pk ? T.bg : "transparent", borderRadius: "6px", padding: "5px 8px", cursor: "pointer", fontSize: "12.5px", fontWeight: k === pk ? 800 : 600, color: T.ink, textAlign: "left" } },
+                  h("span", { style: { color: c, fontSize: "14px" } }, "⚑"), l))) : null); })())),
         h("div", { style: { fontWeight: 800, fontSize: "14px" } }, (m.vehiculo || {}).modelo || "—"),
         h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, m.cliente ? h(NombreLink, { c: m.cliente, onCliente: setFichaId }) : esVO(m) ? ((m.vehiculo || {}).matricula || "—") : "—", (m.vehiculo || {}).bastidor ? h("span", { style: { fontFamily: "'JetBrains Mono', monospace" } }, " · …" + normMat(m.vehiculo.bastidor).slice(-6)) : null),
         m.estado === "en_montaje" || m.estado === "pagado" || p.total ? h(Barra, { T, p, que: esVO(m) && ["preparacion", "listo_venta"].includes(m.estado) ? "reparaciones hechas" : null }) : null,
