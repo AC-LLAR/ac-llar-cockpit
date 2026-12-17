@@ -1152,6 +1152,7 @@
   }
 
   window.AcllarMontajes = MontajesView;
+  window.AcllarMontajes.VistaPreviaHoja = VistaPreviaHoja; // la usa también la hoja de trabajo de las garantías
   window.AcllarOcasion = (props) => h(MontajesView, { ...props, tipo: "ocasion" });
   window.AcllarMontajes._test = { EST, progreso, avisos, textoEventoM, opcionesDia, proponerReparto, planInfo };
 })();
