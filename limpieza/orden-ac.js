@@ -389,7 +389,7 @@ tick();setInterval(tick,1000);
     document.getElementById("acllar-session-switch").onclick=async()=>{
       const btn=document.getElementById("acllar-session-switch");
       btn.disabled=true;btn.textContent="Cerrando sesión…";
-      try{await sb().auth.signOut()}catch{}
+      try{await sb().auth.signOut({scope:'local'})}catch{}
       location.reload();
     };
   }
