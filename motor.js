@@ -2753,16 +2753,16 @@ const inicioOT =
         style: { cursor: "pointer", padding: "8px 18px", borderRadius: "10px", border: `1px solid ${on ? T.rust : T.border}`, background: on ? T.rust : T.surface, color: on ? "#FFFFFF" : T.inkSoft, boxShadow: on ? `inset 0 -3px 0 ${T.brand}` : "none", fontFamily: F.body, fontSize: "12.5px", fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", transition: "all 120ms" } }, g.label); })));
   // Pestañas del grupo TALLER. "Casos" (id clientes) = CRM de taller (taller-crm.js → window.AcllarCRM);
   // "Garantías" = expedientes de garantía/chasis (taller-garantias.js → window.AcllarGarantias).
-  // "Pendientes" = vehículos ya atendidos que se fueron con algo por hacer (taller-pendientes.js → window.AcllarPendientes).
-  const TALLER_TABS = [{ id: "clientes", label: "CASOS" }, { id: "pendientes", label: "PENDIENTES" }, { id: "calendario", label: "CALENDARIO" }, { id: "garantias", label: "GARANT\xCDAS" }, { id: "montajes", label: "VEH\xCDCULOS NUEVOS" }, { id: "ocasion", label: "VEH\xCDCULOS DE OCASI\xD3N" }, { id: "fuera", label: "FUERA DE TALLER" }];
+  // Dentro de CASOS, la solapa «Se fueron con pendientes» la pinta taller-pendientes.js (window.AcllarPendientes).
+  const TALLER_TABS = [{ id: "clientes", label: "CASOS" }, { id: "calendario", label: "CALENDARIO" }, { id: "garantias", label: "GARANT\xCDAS" }, { id: "montajes", label: "VEH\xCDCULOS NUEVOS" }, { id: "ocasion", label: "VEH\xCDCULOS DE OCASI\xD3N" }, { id: "fuera", label: "FUERA DE TALLER" }];
   const TallerView = ({ flota }) => {
     const rolT = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
-    const TABS = TALLER_TABS.filter((t) => !["fuera", "pendientes"].includes(t.id) || rolT !== "comercial"); // comercial: sin FUERA DE TALLER ni PENDIENTES
+    const TABS = TALLER_TABS.filter((t) => t.id !== "fuera" || rolT !== "comercial"); // comercial: sin FUERA DE TALLER
     const [tab, setTab] = useState(() => { try { const x = localStorage.getItem("acllar_taller_tab"); return TABS.some((t) => t.id === x) ? x : "clientes"; } catch (e) { return "clientes"; } });
     const ir = (id) => { if (!TABS.some((t) => t.id === id)) return; setTab(id); try { localStorage.setItem("acllar_taller_tab", id); } catch (e) {} };
     useEffect(() => { const f = (e) => { if (e && e.detail) ir(e.detail); }; window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
     const ancho = tab === "clientes" ? "1760px" : "1280px"; // CASOS: la lista tiene muchas columnas; se ensancha para verla entera sin desplazar
-    const Comp = tab === "garantias" ? window.AcllarGarantias : tab === "montajes" ? window.AcllarMontajes : tab === "ocasion" ? window.AcllarOcasion : tab === "fuera" ? window.AcllarFuera : tab === "pendientes" ? window.AcllarPendientes : tab === "calendario" ? window.AcllarCalendario : window.AcllarCRM;
+    const Comp = tab === "garantias" ? window.AcllarGarantias : tab === "montajes" ? window.AcllarMontajes : tab === "ocasion" ? window.AcllarOcasion : tab === "fuera" ? window.AcllarFuera : tab === "calendario" ? window.AcllarCalendario : window.AcllarCRM;
     return React.createElement(React.Fragment, null,
       React.createElement("nav", { style: { background: T.surface, borderTop: `1px solid ${T.border}`, borderBottom: `1px solid ${T.border}`, padding: "0 28px", position: "sticky", top: 0, zIndex: 40 } },
         React.createElement("div", { role: "tablist", style: { maxWidth: ancho, margin: "0 auto", display: "flex", gap: "2px", minHeight: "44px", alignItems: "center" } },

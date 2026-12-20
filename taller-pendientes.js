@@ -1,4 +1,4 @@
-// taller-pendientes.js  ---  TALLER → PENDIENTES
+// taller-pendientes.js  ---  TALLER → CASOS → solapa «Se fueron con pendientes»
 // Vehículos que ya atendimos y se fueron con algo por hacer: tendrán que volver (o recibir una pieza) más adelante.
 // Ejemplos: pieza pedida que llega en unas semanas, esperando respuesta de la marca, la pieza que llegó era incorrecta.
 // Un pendiente solo se apunta cuando el vehículo YA pasó por el taller; lo que espera su primera cita sigue en Casos.
@@ -62,7 +62,7 @@
     MOTIVOS.map(([k, l]) => h("button", { key: k, type: "button", "data-pend-motivo": k, "aria-pressed": value === k, onClick: () => onChange(k), style: value === k ? btn(T, "p") : btn(T, "s") }, l)));
 
   // =====================================================================
-  function PendientesView({ T, F }) {
+  function PendientesView({ T, F, embebido, onCambio }) {
     const [lista, setLista] = useState([]); const [cargando, setCargando] = useState(true); const [error, setError] = useState("");
     const [vista, setVista] = useState("pendiente"); const [motivo, setMotivo] = useState(""); const [txt, setTxt] = useState("");
     const [abierto, setAbierto] = useState(() => { try { const x = localStorage.getItem("acllar_pendiente_abrir"); if (x) localStorage.removeItem("acllar_pendiente_abrir"); return x || null; } catch (e) { return null; } });
@@ -76,7 +76,11 @@
       setCargando(false);
     };
     useEffect(() => { cargar(); const t = setInterval(cargar, 60000); return () => clearInterval(t); }, []);
-    if (sinAcceso) return h("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "36px", textAlign: "center", color: T.inkSoft } }, "Tu cuenta no tiene acceso a esta pestaña.");
+    useEffect(() => { onCambio && onCambio(); }, [lista]);
+    // Si se pide abrir un pendiente estando ya en esta solapa (desde la ficha de un caso o de una garantía)
+    useEffect(() => { const f = () => { try { const x = localStorage.getItem("acllar_pendiente_abrir"); if (x) { localStorage.removeItem("acllar_pendiente_abrir"); setAbierto(x); } } catch (e) {} };
+      window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
+    if (sinAcceso) return h("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "36px", textAlign: "center", color: T.inkSoft } }, "Tu cuenta no tiene acceso a esta solapa.");
     const q = txt.trim().toLowerCase();
     const base = lista.filter((p) => p.estado === vista && (!q || [vehDe(p), p.vehiculo && p.vehiculo.bastidor, p.cliente ? nombreCli(p.cliente) : "", p.que, p.nota, p.garantia ? p.garantia.numero : ""].join(" ").toLowerCase().includes(q)));
     const filas = base.filter((p) => !motivo || p.motivo === motivo)
@@ -87,10 +91,10 @@
     const th = { fontSize: "11px", letterSpacing: ".08em", textTransform: "uppercase", color: T.inkSoft, fontWeight: 700, padding: "10px 12px", textAlign: "left", borderBottom: `1.5px solid ${T.border}` };
     const td = { padding: "10px 12px", borderBottom: `1px solid ${T.border}`, fontSize: "13.5px", verticalAlign: "top" };
     return h("div", { "data-pendientes": "1", style: { fontFamily: F.body, color: T.ink, display: "flex", flexDirection: "column", gap: "16px" } },
-      h("div", { style: { fontSize: "13.5px", color: T.inkSoft } }, "Vehículos que ya atendimos y se fueron con algo por hacer: tendrán que volver o recibir una pieza. Lo que aún espera su primera cita sigue en Casos."),
+      h("div", { style: { fontSize: "13.5px", color: T.inkSoft } }, `Vehículos que ya atendimos y se fueron con algo por hacer: tendrán que volver o recibir una pieza. Lo que aún espera su primera cita sigue ${embebido ? "en las otras solapas" : "en Casos"}.`),
       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" } },
-        h("input", { type: "search", value: txt, onChange: (e) => setTxt(e.target.value), "aria-label": "Buscar pendiente", placeholder: "Buscar por cliente, matrícula, modelo, garantía o qué queda por hacer", style: { ...inp(T), flex: "1 1 420px", height: "46px", borderRadius: "12px" } }),
-        h("button", { "data-pend-nuevo": "1", onClick: () => setNuevo(true), style: { ...btn(T, "p"), height: "46px", padding: "0 20px", fontSize: "15px" } }, "+ Se fue con pendientes")),
+        h("input", { type: "search", value: txt, onChange: (e) => setTxt(e.target.value), "aria-label": "Buscar pendiente", placeholder: "Buscar por cliente, matrícula, modelo, garantía o qué queda por hacer", style: { ...inp(T), flex: "1 1 420px", ...(embebido ? {} : { height: "46px", borderRadius: "12px" }) } }),
+        h("button", { "data-pend-nuevo": "1", onClick: () => setNuevo(true), style: embebido ? btn(T, "p") : { ...btn(T, "p"), height: "46px", padding: "0 20px", fontSize: "15px" } }, "+ Se fue con pendientes")),
       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center", justifyContent: "space-between" } },
         h(Seg, { T, opts: [["pendiente", `Pendientes (${abiertos.length})`], ["resuelto", "Resueltos"], ["anulado", "Anulados"]], value: vista, onChange: (v) => { setVista(v); setMotivo(""); } }),
         vista === "pendiente" && nVencidos ? h(Chip, { c: "ambar" }, `${nVencidos} con la fecha prevista ya pasada`) : null),
@@ -299,7 +303,7 @@
       const { data } = await sb().from("taller_pendientes").select("id,que,motivo,previsto,se_fue,estado").eq(col, idv).eq("estado", "pendiente").order("se_fue"); setLista(data || []); };
     useEffect(() => { cargar(); }, [caso_id, garantia_id]);
     if (!puede || !lista) return null;
-    const abrir = (id) => { irA("pendientes", { acllar_pendiente_abrir: id }); };
+    const abrir = (id) => { irA("clientes", { acllar_crm_vista_ir: "pendientes", acllar_pendiente_abrir: id }); };
     return h(Box, { T, tone: lista.length ? "violeta" : null },
       h("div", { "data-pend-en-ficha": String(lista.length), style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
         h(Lbl, { T }, lista.length ? `Se fue con ${lista.length === 1 ? "1 cosa pendiente" : lista.length + " cosas pendientes"}` : "¿Se va con algo sin terminar?"),
@@ -309,10 +313,10 @@
             h("span", { style: { flex: "1 1 220px", fontSize: "13.5px", fontWeight: 700, whiteSpace: "pre-wrap" } }, p.que), h(Chip, { c: m[2] }, m[1]),
             p.previsto ? h("span", { style: { fontSize: "12px", color: vencido(p) ? CH.ambar.fg : T.inkSoft } }, `previsto ${fDia(p.previsto)}`) : null,
             h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "Ver en Pendientes →")); }))
-        : h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Si el vehículo se va y queda algo por hacer (pieza pedida, respuesta de la marca, pieza incorrecta…), apúntalo aquí y aparecerá en TALLER → PENDIENTES."),
+        : h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Si el vehículo se va y queda algo por hacer (pieza pedida, respuesta de la marca, pieza incorrecta…), apúntalo aquí y aparecerá en CASOS → «Se fueron con pendientes»."),
       msg ? h("div", { style: { fontSize: "12.5px", color: T.ok, marginTop: "6px" } }, msg) : null,
       nuevo ? h(NuevoPendiente, { T, F, inicial: { cliente, caso_id: garantia_id ? null : caso_id, garantia_id: garantia_id || null, vehiculo }, onClose: () => setNuevo(false),
-        onCreated: () => { setNuevo(false); setMsg("Apuntado. Está en TALLER → PENDIENTES."); cargar(); } }) : null);
+        onCreated: () => { setNuevo(false); setMsg("Apuntado. Está en CASOS → Se fueron con pendientes."); cargar(); } }) : null);
   }
 
   window.AcllarPendientes = PendientesView;

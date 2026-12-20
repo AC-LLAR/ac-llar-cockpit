@@ -474,8 +474,16 @@
     // Si ya estamos en Casos y otro sitio pide abrir un caso o una ficha (irA), se abre aquí mismo
     useEffect(() => { const f = (e) => { if (!e || e.detail !== "clientes") return; try {
       const c = localStorage.getItem("acllar_crm_abrir_caso"); if (c) { localStorage.removeItem("acllar_crm_abrir_caso"); setNueva(null); setCasoId(c); }
-      const k = localStorage.getItem("acllar_crm_abrir_cliente"); if (k) { localStorage.removeItem("acllar_crm_abrir_cliente"); setNueva(null); setClienteId(k); } } catch (x) {} };
+      const k = localStorage.getItem("acllar_crm_abrir_cliente"); if (k) { localStorage.removeItem("acllar_crm_abrir_cliente"); setNueva(null); setClienteId(k); }
+      const v = localStorage.getItem("acllar_crm_vista_ir"); if (v) { localStorage.removeItem("acllar_crm_vista_ir"); setCasoId(null); setClienteId(null); setNueva(null); cambiarVista(v); } } catch (x) {} };
       window.addEventListener("acllar-taller-tab", f); return () => window.removeEventListener("acllar-taller-tab", f); }, []);
+    // Solapa «Se fueron con pendientes» (vehículos ya atendidos que se fueron con algo por hacer; taller-pendientes.js)
+    const rolP = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
+    const verPend = !!window.AcllarPendientes && (!rolP || ["admin", "taller"].includes(rolP));
+    const [pend, setPend] = useState({ n: null, venc: 0 });
+    const cargarPend = async () => { if (!verPend || !sb()) return; const { data } = await sb().from("taller_pendientes").select("id,previsto").eq("estado", "pendiente");
+      if (data) { const hoy = new Date().toISOString().slice(0, 10); setPend({ n: data.length, venc: data.filter((x) => x.previsto && x.previsto < hoy).length }); } };
+    useEffect(() => { cargarPend(); const t = setInterval(cargarPend, 60000); return () => clearInterval(t); }, []);
     const [filtroTodos, setFiltroTodos] = useState("abiertos");
     const [orden, setOrden] = useOrden("acllar_orden_casos");
     const [mover, setMover] = useState(null); // { caso, tab } al soltar un caso sobre una pestaña
@@ -556,6 +564,7 @@
         tabBtn("metoca", me ? "Mis tareas" : "Pendientes", listas.metoca.length, nVencidos ? "rojo" : "azul"),
         tabBtn("espera", "Esperando al cliente", listas.espera.length, nRecordar ? "ambar" : "gris"),
         tabBtn("prov", "Esperando piezas / proveedor", listas.prov.length, nReclamar ? "ambar" : "gris"),
+        verPend ? tabBtn("pendientes", "Se fueron con pendientes", pend.n, pend.venc ? "ambar" : "violeta") : null,
         tabBtn("standby", "⏸ Standby", listas.standby.length, "gris"),
         tabBtn("tablero", "Tablero", null),
         tabBtn("cerrados", "Cerrados", listas.cerrados.length, "gris"),
@@ -569,6 +578,7 @@
           h("button", { "data-crm-sync": "1", onClick: syncAhora, disabled: sincronizando, title: "Traer ya los cambios de BC sin esperar a los 10 minutos", style: btn(T, "s") }, sincronizando ? "Actualizando…" : "↻ Actualizar desde BC"))),
       error ? h("div", { style: { color: T.danger, fontSize: "13px" } }, error) : null,
       cargando ? h("div", { style: { color: T.inkFaint, fontSize: "13px" } }, "Cargando…")
+        : vista === "pendientes" && verPend ? h(window.AcllarPendientes, { T, F, embebido: true, onCambio: cargarPend })
         : vista === "tablero" ? h(React.Fragment, null, h(AvisoOrden, { T, orden, setOrden, nombres: NOMBRES_CASOS }), h(Tablero, { T, casos: ordenar(abiertos, orden, ORDEN_CASOS), onOpen: setCasoId, onCliente: setClienteId }))
         : h(React.Fragment, null, h(AvisoOrden, { T, orden, setOrden, nombres: NOMBRES_CASOS }),
           vista === "todos" ? h("div", null, h(Seg, { T, opts: [["abiertos", "Abiertos"], ["garantias", "En Garantías"], ["todos", "Todos"]], value: filtroTodos, onChange: setFiltroTodos })) : null,
