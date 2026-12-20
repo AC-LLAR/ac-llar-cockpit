@@ -1760,6 +1760,7 @@
         esPeritaje(caso) ? (() => { const doc = pedido || oferta; const total = fac && fac.importe_iva != null ? Number(fac.importe_iva) : doc && doc.importe_iva != null ? Number(doc.importe_iva) : null;
           const partes = reparto().partes;
           return h(SeguroCaso, { T, caso, total, totalDe: fac ? "factura " + fac.no : doc ? (pedido ? "pedido " : "oferta ") + doc.no : "", partes, marcarPagadoExtra, guardarPago, guardar, guardando }); })() : null,
+        window.AcllarPendientes && window.AcllarPendientes.EnFicha ? h(window.AcllarPendientes.EnFicha, { T, F, caso_id: caso.id, cliente: caso.cliente, vehiculo: caso.vehiculo }) : null,
         h(ExpedientesCaso, { T, caso, onPasar: pasar, pasando, onSaved }),
         h(CasoFotos, { T, caso }),
         h(Bitacora, { T, caso_id: caso.id, cliente_id: caso.cliente_id, recargar: caso.updated_at }),

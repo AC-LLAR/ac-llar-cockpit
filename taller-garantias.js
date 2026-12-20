@@ -594,6 +594,9 @@
           !cli.tipo_cliente ? h("div", { style: { fontSize: "12px", color: T.warn, marginTop: "6px" } }, "Falta marcar si es cliente propio o externo (en la ficha).") : null,
           !cli.bc_no ? h("div", { style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "8px", flexWrap: "wrap" } }, h("button", { onClick: altaBC, style: btn(T, "p") }, "Dar de alta en BC (cliente y vehículo)"), alta ? h("span", { style: { fontSize: "12.5px", color: /No se|coinciden/.test(alta) ? T.danger : T.ok } }, alta) : null) : null) : null,
 
+        // ---- se va con cosas pendientes (TALLER → PENDIENTES)
+        window.AcllarPendientes && window.AcllarPendientes.EnFicha ? h(window.AcllarPendientes.EnFicha, { T, F, garantia_id: g.id, cliente: cli || null, vehiculo: g.vehiculo }) : null,
+
         // ---- bitácora
         h(Bitacora, { T, caso_id: g.caso_id || null, garantia_id: g.id, cliente_id: g.cliente_id || null, titulo: "Bitácora del expediente", recargar: bitKey }),
 
