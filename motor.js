@@ -11088,10 +11088,28 @@ const findHqReservaActual = async (vehicleId) => {
       return String(v.location || "").trim().toLowerCase() === "valencia";
     };
     const budgetDate = (b) => new Date(b.fecha || b.savedAt || 0);
+    // Sede de un presupuesto = sede de la última devolución de ese vehículo en HQ en la fecha del
+    // presupuesto o antes (la sede actual del vehículo cambia con el 704 y arrastraría su historial).
+    // Si HQ no tiene ninguna devolución previa, se usa la sede actual del vehículo (comportamiento anterior).
+    const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const devPorAc = {};
+    (yoy?.reservas2026Rows || []).forEach((r) => {
+      const m = String(r.vehiculo || "").match(/^\s*((?:AC|CB)[-\s]?\w+)/i);
+      const fd = r.fechaDevolucion ? new Date(r.fechaDevolucion) : null;
+      if (!m || !fd || isNaN(fd)) return;
+      const k = matchKey(m[1]);
+      (devPorAc[k] = devPorAc[k] || []).push({ ymd: ymdLocal(fd), sede: String(r.sede || "").trim().toLowerCase() });
+    });
+    const isValenciaBudget = (b) => {
+      const ac = b.vehicle?.ac || "";
+      const ymdB = b.fecha ? String(b.fecha).slice(0, 10) : ymdLocal(budgetDate(b));
+      const prev = (devPorAc[matchKey(ac)] || []).filter((x) => x.ymd <= ymdB).sort((a, c) => a.ymd < c.ymd ? -1 : a.ymd > c.ymd ? 1 : 0);
+      if (prev.length) return prev[prev.length - 1].sede === "valencia";
+      return isValenciaAc(ac);
+    };
     const semBudgets = (quantHistory || []).filter((b) => {
       const d = budgetDate(b);
-      const ac = b.vehicle?.ac || "";
-      return d >= semStart && d <= semEnd && isValenciaAc(ac);
+      return d >= semStart && d <= semEnd && isValenciaBudget(b);
     }).sort((a, b) => budgetDate(a) - budgetDate(b));
     const semCuant = semBudgets.reduce((s, b) => s + budgetTotal(b), 0);
     // Total semana en TODAS las sedes (cockpit): refleja todo el trabajo de Sebastián, no solo Valencia
@@ -11102,7 +11120,7 @@ const findHqReservaActual = async (vehicleId) => {
     const semCuantTotal = semBudgetsTotal.reduce((s, b) => s + budgetTotal(b), 0);
     // === Acumulado desde 18 mayo 2026 (Valencia) ===
     const startPuesto = new Date(2026, 4, 18);
-    const acumBudgets = (quantHistory || []).filter((b) => budgetDate(b) >= startPuesto && isValenciaAc(b.vehicle?.ac || ""));
+    const acumBudgets = (quantHistory || []).filter((b) => budgetDate(b) >= startPuesto && isValenciaBudget(b));
     const acumCuant = acumBudgets.reduce((s, b) => s + budgetTotal(b), 0);
     const acumPres = acumBudgets.length;
     // Total en TODAS las sedes (para dar contexto del volumen total del trabajo de Sebastián)
@@ -11961,6 +11979,7 @@ const findHqReservaActual = async (vehicleId) => {
             resultsPorSede,
             monthly,
             ingresos2026Rows: yoyIngresos2026?.rows || [],
+            reservas2026Rows: yoyReservas2026?.rows || [],
             ingresos2025Rows: yoyIngresos2025?.rows || [],
             hasIngresos2025: !!yoyIngresos2025,
             hasIngresos2026: !!yoyIngresos2026,
