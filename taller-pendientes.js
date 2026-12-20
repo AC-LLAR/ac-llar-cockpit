@@ -222,7 +222,7 @@
       setTrab(true); setMsg("");
       const { error } = await sb().from("taller_pendientes").update(patch).eq("id", p.id); setTrab(false);
       if (error) { setMsg("No se pudo guardar: " + error.message); return false; }
-      setMsg(texto || "Guardado."); setPanel(null); await cargar(); onChanged && onChanged(); return true;
+      setMsg(texto || "Guardado."); setPanel(null); await cargar(); onChanged && onChanged(); try { window.dispatchEvent(new Event("acllar-pendientes-cambio")); } catch (e) {} return true;
     };
     const guardarDatos = () => {
       const pt = {};
@@ -316,7 +316,7 @@
         : h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Si el vehículo se va y queda algo por hacer (pieza pedida, respuesta de la marca, pieza incorrecta…), apúntalo aquí y aparecerá en CASOS → «Se fueron con pendientes»."),
       msg ? h("div", { style: { fontSize: "12.5px", color: T.ok, marginTop: "6px" } }, msg) : null,
       nuevo ? h(NuevoPendiente, { T, F, inicial: { cliente, caso_id: garantia_id ? null : caso_id, garantia_id: garantia_id || null, vehiculo }, onClose: () => setNuevo(false),
-        onCreated: () => { setNuevo(false); setMsg("Apuntado. Está en CASOS → Se fueron con pendientes."); cargar(); } }) : null);
+        onCreated: () => { setNuevo(false); setMsg("Apuntado. Está en CASOS → Se fueron con pendientes (y sale de «Mis tareas»)."); cargar(); try { window.dispatchEvent(new Event("acllar-pendientes-cambio")); } catch (e) {} } }) : null);
   }
 
   window.AcllarPendientes = PendientesView;

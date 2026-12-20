@@ -480,10 +480,11 @@
     // Solapa «Se fueron con pendientes» (vehículos ya atendidos que se fueron con algo por hacer; taller-pendientes.js)
     const rolP = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
     const verPend = !!window.AcllarPendientes && (!rolP || ["admin", "taller"].includes(rolP));
-    const [pend, setPend] = useState({ n: null, venc: 0 });
-    const cargarPend = async () => { if (!verPend || !sb()) return; const { data } = await sb().from("taller_pendientes").select("id,previsto").eq("estado", "pendiente");
-      if (data) { const hoy = new Date().toISOString().slice(0, 10); setPend({ n: data.length, venc: data.filter((x) => x.previsto && x.previsto < hoy).length }); } };
-    useEffect(() => { cargarPend(); const t = setInterval(cargarPend, 60000); return () => clearInterval(t); }, []);
+    const [pend, setPend] = useState({ n: null, venc: 0, casos: new Set() });
+    const cargarPend = async () => { if (!verPend || !sb()) return; const { data } = await sb().from("taller_pendientes").select("id,previsto,caso_id").eq("estado", "pendiente");
+      if (data) { const hoy = new Date().toISOString().slice(0, 10); setPend({ n: data.length, venc: data.filter((x) => x.previsto && x.previsto < hoy).length, casos: new Set(data.map((x) => x.caso_id).filter(Boolean)) }); } };
+    useEffect(() => { cargarPend(); const t = setInterval(cargarPend, 60000); window.addEventListener("acllar-pendientes-cambio", cargarPend);
+      return () => { clearInterval(t); window.removeEventListener("acllar-pendientes-cambio", cargarPend); }; }, []);
     const [filtroTodos, setFiltroTodos] = useState("abiertos");
     const [orden, setOrden] = useOrden("acllar_orden_casos");
     const [mover, setMover] = useState(null); // { caso, tab } al soltar un caso sobre una pestaña
@@ -521,7 +522,7 @@
     const ordVence = ordPlazo;
     const pel = (c) => (plazo(c) || {}).pel;
     const listas = {
-      metoca: abiertos.filter((c) => pel(c) === "nos" && (!me || c.responsable === me || !c.responsable)).sort(ordPlazo),
+      metoca: abiertos.filter((c) => pel(c) === "nos" && !pend.casos.has(c.id) && (!me || c.responsable === me || !c.responsable)).sort(ordPlazo), // con un pendiente abierto no hay nada que hacer hasta que llegue la pieza o conteste la marca
       espera: abiertos.filter((c) => ["cli", "cita"].includes(pel(c))).sort(ordPlazo),
       prov: abiertos.filter((c) => pel(c) === "prov").sort(ordPlazo),
       cerrados: casos.filter((c) => ["retirado", "concluido", "recibida_cliente"].includes(c.estado)).sort((a, b) => String(b.cerrado_at || b.estado_at || "").localeCompare(String(a.cerrado_at || a.estado_at || ""))),
