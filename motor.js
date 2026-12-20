@@ -9450,6 +9450,11 @@ const findHqReservaActual = async (vehicleId) => {
 
   // Calcula las 3 métricas para una ventana (start-end) dados los datasets parseados.
   // sedeFilter puede ser null (todas) o un string exacto ("Valencia", "Onil", "Castellón").
+  // Código de vehículo sin la letra de sede: "AC-286C Tessoro…" → "AC-286" (regla de Sebastián: el número es el vehículo).
+  const acNumeroDeVehiculo = (v) => {
+    const m = String(v || "").toUpperCase().match(/^(AC|CB)-?(\d+)/);
+    return m ? `${m[1]}-${m[2]}` : "?";
+  };
   const computeYoyMetrics = (ingresosData, reservasData, start, end, sedeFilter) => {
     const norm = (s) => String(s || "").trim().toLowerCase();
     const target = Array.isArray(sedeFilter)
@@ -9478,16 +9483,18 @@ const findHqReservaActual = async (vehicleId) => {
       topAcs: (() => {
         const map = {};
         for (const r of inRange) {
-          const ac = (String(r.vehiculo || "").match(/^(AC-[A-Z0-9]+|CB-[A-Z0-9]+)/) || [null, "?"])[1];
-          if (!map[ac]) map[ac] = { ac, euros: 0, count: 0, vehiculo: r.vehiculo };
+          // Mismo vehículo = AC + número; la letra final (A/C) solo indica la sede actual (AC-286 = AC-286C).
+          const ac = acNumeroDeVehiculo(r.vehiculo);
+          if (!map[ac]) map[ac] = { ac, euros: 0, count: 0, vehiculo: r.vehiculo, _f: "" };
           map[ac].euros += r.totalEntrante || 0;
           map[ac].count += 1;
+          if (String(r.fecha || "") >= map[ac]._f) { map[ac]._f = String(r.fecha || ""); map[ac].vehiculo = r.vehiculo; }
         }
-        return Object.values(map).sort((a, b) => b.euros - a.euros);
+        return Object.values(map).map(({ _f, ...x }) => x).sort((a, b) => b.euros - a.euros);
       })(),
       cargosDetalle: inRange.map((r) => ({
         fecha: r.fecha,
-        ac: (String(r.vehiculo || "").match(/^(AC-[A-Z0-9]+|CB-[A-Z0-9]+)/) || [null, "?"])[1],
+        ac: acNumeroDeVehiculo(r.vehiculo),
         vehiculo: r.vehiculo,
         totalEntrante: r.totalEntrante
       }))
