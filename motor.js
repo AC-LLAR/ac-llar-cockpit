@@ -14939,19 +14939,7 @@ const reviewStart = parseOTDateTime(
       });
     };
     const handleApplyReservations = (reservationsByVehicle) => {
-      try {
-        const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        const ts = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace(/[:T]/g, "-");
-        a.href = url;
-        a.download = `cockpit-backup-ANTES-reservas-${ts}.json`;
-        document.body.appendChild(a);
-        if (window.acllarEsAdmin && window.acllarEsAdmin()) a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      } catch {
-      }
+      // (20/12/2026) Quitada la descarga del JSON de copia antes de importar: los datos viven en Supabase y hay copia automática de la base cada 2 días (copia-bd).
       setState((s) => {
         const today2 = todayKey();
         const vehicles = s.vehicles.map((v) => {
@@ -15166,26 +15154,7 @@ const base = {
       });
     };
     const handleApplyEnAlquiler = (reservationsByVehicle) => {
-  try {
-    const blob = new Blob([JSON.stringify(state, null, 2)], {
-      type: "application/json"
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const ts = (/* @__PURE__ */ new Date())
-      .toISOString()
-      .slice(0, 19)
-      .replace(/[:T]/g, "-");
-
-    a.href = url;
-    a.download = `cockpit-backup-ANTES-enalquiler-${ts}.json`;
-    document.body.appendChild(a);
-    if (window.acllarEsAdmin && window.acllarEsAdmin()) a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  } catch {
-  }
-
+  // (20/12/2026) Quitada la descarga del JSON de copia antes de importar: los datos viven en Supabase y hay copia automática de la base cada 2 días (copia-bd).
   setState((s) => {
     const vehicles = s.vehicles.map((v) => {
       const res = reservationsByVehicle[v.id];
