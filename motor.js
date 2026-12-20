@@ -11021,7 +11021,9 @@ const findHqReservaActual = async (vehicleId) => {
   @media print{body{background:#fff}.page{min-height:auto;background:#fff}}
 </style></head><body>${pageHtml}</body></html>`;
   }
-  function buildTotalReportHTML({ damages, vehicles, quantHistory, sedes, yoy, depositLog, reviewLog, leftUnreviewedLog }) {
+  function buildTotalReportHTML({ damages, vehicles, quantHistory: quantHistoryRaw, sedes, yoy, depositLog, reviewLog, leftUnreviewedLog }) {
+    // Un presupuesto rehecho (marcado con sustituidoPor) no cuenta: solo cuenta el que lo sustituye.
+    const quantHistory = (quantHistoryRaw || []).filter((b) => !b.sustituidoPor);
     const vehById = {};
     for (const v of vehicles) vehById[v.id] = v;
     const pieceTotal = (p) => {
@@ -11098,14 +11100,19 @@ const findHqReservaActual = async (vehicleId) => {
       const fd = r.fechaDevolucion ? new Date(r.fechaDevolucion) : null;
       if (!m || !fd || isNaN(fd)) return;
       const k = matchKey(m[1]);
-      (devPorAc[k] = devPorAc[k] || []).push({ ymd: ymdLocal(fd), sede: String(r.sede || "").trim().toLowerCase() });
+      (devPorAc[k] = devPorAc[k] || []).push({ ymd: ymdLocal(fd), sede: String(r.sede || "").trim().toLowerCase(), numero: String(r.reservaId || "").trim() });
     });
-    const isValenciaBudget = (b) => {
+    // Devolución de HQ que originó el presupuesto (la última del vehículo en la fecha del presupuesto o antes)
+    const reservaDeBudget = (b) => {
       const ac = b.vehicle?.ac || "";
       const ymdB = b.fecha ? String(b.fecha).slice(0, 10) : ymdLocal(budgetDate(b));
       const prev = (devPorAc[matchKey(ac)] || []).filter((x) => x.ymd <= ymdB).sort((a, c) => a.ymd < c.ymd ? -1 : a.ymd > c.ymd ? 1 : 0);
-      if (prev.length) return prev[prev.length - 1].sede === "valencia";
-      return isValenciaAc(ac);
+      return prev.length ? prev[prev.length - 1] : null;
+    };
+    const isValenciaBudget = (b) => {
+      const r = reservaDeBudget(b);
+      if (r) return r.sede === "valencia";
+      return isValenciaAc(b.vehicle?.ac || "");
     };
     const semBudgets = (quantHistory || []).filter((b) => {
       const d = budgetDate(b);
@@ -11120,17 +11127,40 @@ const findHqReservaActual = async (vehicleId) => {
     const semCuantTotal = semBudgetsTotal.reduce((s, b) => s + budgetTotal(b), 0);
     // === Acumulado desde 18 mayo 2026 (Valencia) ===
     const startPuesto = new Date(2026, 4, 18);
-    const acumBudgets = (quantHistory || []).filter((b) => budgetDate(b) >= startPuesto && isValenciaBudget(b));
+    // Nada anterior al sistema: fuera los presupuestos cuya devolución de HQ es anterior al 18/05/2026
+    const devDesdeInicio = (b) => { const r = reservaDeBudget(b); return !r || r.ymd >= "2026-05-18"; };
+    const acumBudgets = (quantHistory || []).filter((b) => budgetDate(b) >= startPuesto && budgetDate(b) <= semEnd && devDesdeInicio(b) && isValenciaBudget(b));
     const acumCuant = acumBudgets.reduce((s, b) => s + budgetTotal(b), 0);
     const acumPres = acumBudgets.length;
     // Total en TODAS las sedes (para dar contexto del volumen total del trabajo de Sebastián)
-    const acumBudgetsTotal = (quantHistory || []).filter((b) => budgetDate(b) >= startPuesto);
+    const acumBudgetsTotal = (quantHistory || []).filter((b) => budgetDate(b) >= startPuesto && budgetDate(b) <= semEnd && devDesdeInicio(b));
     const acumCuantTotal = acumBudgetsTotal.reduce((s, b) => s + budgetTotal(b), 0);
     const acumPresTotal = acumBudgetsTotal.length;
     // Recaudado desde 18/5 - de yoy ingresos 2026 Valencia
     const ingRows = yoy?.ingresos2026Rows || [];
-    const acumRecaudado = ingRows.filter((r) => new Date(r.fecha) >= startPuesto && (r.sede || "").toLowerCase() === "valencia").reduce((s, r) => s + (r.totalEntrante || 0), 0);
-    const acumRecaudCount = ingRows.filter((r) => new Date(r.fecha) >= startPuesto && (r.sede || "").toLowerCase() === "valencia").length;
+    // Recaudado: si hay datos de la API de HQ, cobros de daños (Cargo a Fianza + Fianza) de las reservas de Valencia
+    // devueltas desde el 18/05. Si no, como antes: informe de cargos a fianza por fecha del cargo.
+    const cobrosHQ = Array.isArray(yoy?.cobrosHQ) ? yoy.cobrosHQ.filter((c) => {
+      const d = c.devolucion_at ? ymdLocal(new Date(c.devolucion_at)) : "";
+      return d >= "2026-05-18" && d <= ymdLocal(semEnd) && String(c.sede || "").trim().toLowerCase() === "valencia";
+    }) : null;
+    let acumRecaudado, acumRecaudCount, acumOtrosPosibles = 0, recaudFuente;
+    if (cobrosHQ && cobrosHQ.length) {
+      acumRecaudado = cobrosHQ.reduce((s, c) => s + (Number(c.cobro_fianza) || 0), 0);
+      acumRecaudCount = cobrosHQ.reduce((s, c) => s + (Number(c.n_cobros_fianza) || 0), 0);
+      // Otros pagos tras la devolución (transferencia, tarjeta, caja) en reservas con presupuesto: posible daño cobrado por otra vía.
+      const cuantPorReserva = {};
+      acumBudgets.forEach((b) => { const r = reservaDeBudget(b); if (r && r.numero) cuantPorReserva[r.numero] = (cuantPorReserva[r.numero] || 0) + budgetTotal(b); });
+      cobrosHQ.forEach((c) => {
+        const q = cuantPorReserva[String(c.numero || "").trim()];
+        if (q) acumOtrosPosibles += Math.min(Number(c.otros_pagos_post) || 0, Math.max(0, q - (Number(c.cobro_fianza) || 0)));
+      });
+      recaudFuente = "api";
+    } else {
+      acumRecaudado = ingRows.filter((r) => new Date(r.fecha) >= startPuesto && new Date(r.fecha) <= semEnd && (r.sede || "").toLowerCase() === "valencia").reduce((s, r) => s + (r.totalEntrante || 0), 0);
+      acumRecaudCount = ingRows.filter((r) => new Date(r.fecha) >= startPuesto && new Date(r.fecha) <= semEnd && (r.sede || "").toLowerCase() === "valencia").length;
+      recaudFuente = "informe";
+    }
     const ratioRec = acumCuant > 0 ? (acumRecaudado / acumCuant) * 100 : null;
     // === Tiempos - Valencia (todo el flujo, promedio semana vs general) ===
     const stat = (arr, key) => {
@@ -11408,7 +11438,7 @@ const findHqReservaActual = async (vehicleId) => {
         <div style="background:#F7F2E9;border:1px solid #E5D9C8;border-left:4px solid #A8350F;border-radius:6px;padding:12px 14px">
           <div style="font-size:10px;font-weight:700;color:#8A7E6B;text-transform:uppercase;letter-spacing:.4px">\u20AC Recaudado \xB7 Valencia</div>
           <div style="font-size:19px;font-weight:800;color:#2B2420;margin-top:3px">${fmtMoney2(acumRecaudado)}</div>
-          <div style="font-size:10px;color:#8A7E6B">${acumRecaudCount} cargos (de HQ)</div>
+          <div style="font-size:10px;color:#8A7E6B">${acumRecaudCount} cobros de da\xF1os (${recaudFuente === "api" ? "HQ \xB7 pagos por reserva" : "HQ \xB7 informe de cargos"})</div>
         </div>
         <div style="background:#F7F2E9;border:1px solid #E5D9C8;border-left:4px solid #15803D;border-radius:6px;padding:12px 14px">
           <div style="font-size:10px;font-weight:700;color:#8A7E6B;text-transform:uppercase;letter-spacing:.4px">Ratio recaudo / cuantificado</div>
@@ -11416,7 +11446,8 @@ const findHqReservaActual = async (vehicleId) => {
           <div style="font-size:10px;color:#8A7E6B">solo Valencia \xB7 indicativo</div>
         </div>
       </div>
-      <div style="font-size:9.5px;color:#B0A48F;margin-top:6px;font-style:italic">Desde 18/05/2026 (inicio en el puesto) hasta hoy. Nota: el ratio se calcula solo sobre Valencia (donde se cruzan tu proceso interno y los cobros de HQ). El total "todas las sedes" es solo cuantificaci\xF3n \u2014 no incluye recaudado porque no hay datos de HQ para otras sedes en tu proceso.</div>
+      ${recaudFuente === "api" && acumOtrosPosibles > 0.5 ? `<div style="font-size:10px;color:#4A4038;margin-top:6px">Adem\xE1s, ${fmtMoney2(acumOtrosPosibles)} en otros pagos posteriores a la devoluci\xF3n (transferencia, tarjeta o caja) en reservas con presupuesto: pueden ser da\xF1os cobrados por otra v\xEDa. No entran en el ratio.</div>` : ""}
+      <div style="font-size:9.5px;color:#B0A48F;margin-top:6px;font-style:italic">Solo reservas devueltas desde el 18/05/2026 (inicio del sistema) hasta el cierre de la semana del informe. Cada presupuesto cuenta en la sede de la devoluci\xF3n de HQ que lo origin\xF3; los presupuestos rehechos solo cuentan una vez. ${recaudFuente === "api" ? "Recaudado = cobros de da\xF1os registrados en HQ en esas reservas (pagos \xABCargo a Fianza\xBB y \xABFianza\xBB)." : "Recaudado = informe de cargos a fianza de HQ (sin datos de la API en este momento)."} El ratio se calcula solo sobre Valencia; el total \"todas las sedes\" es solo cuantificaci\xF3n.</div>
     `;
     // === Bloque 7: Top 3 AC recaudadores + cargos destacados ===
     const topAcs = semVal.topAcs || [];
@@ -11927,7 +11958,16 @@ const findHqReservaActual = async (vehicleId) => {
       URL.revokeObjectURL(url);
       setReportOpen(false);
     };
-    const doExportTotalReport = (refDate) => {
+    const doExportTotalReport = async (refDate) => {
+      // Cobros de daños por reserva leídos de la API de HQ (vista hq_api_cobros_reserva). Si falla, el informe usa el informe de cargos.
+      let cobrosHQ = null;
+      try {
+        const sb = window.acllarCloud && window.acllarCloud.sb;
+        if (sb && typeof sb.from === "function") {
+          const r = await sb.from("hq_api_cobros_reserva").select("numero,codigo,sede,devolucion_at,cobro_fianza,n_cobros_fianza,otros_pagos_post").gte("devolucion_at", "2026-05-17").limit(5000);
+          if (r && !r.error && Array.isArray(r.data)) cobrosHQ = r.data;
+        }
+      } catch (e) { cobrosHQ = null; }
       try {
         // refDate: fecha de referencia ("hoy") con la que se calculan las ventanas.
         // Si no llega una Date válida (p.ej. el botón verde pasa el evento del click),
@@ -11980,6 +12020,7 @@ const findHqReservaActual = async (vehicleId) => {
             monthly,
             ingresos2026Rows: yoyIngresos2026?.rows || [],
             reservas2026Rows: yoyReservas2026?.rows || [],
+            cobrosHQ,
             ingresos2025Rows: yoyIngresos2025?.rows || [],
             hasIngresos2025: !!yoyIngresos2025,
             hasIngresos2026: !!yoyIngresos2026,
