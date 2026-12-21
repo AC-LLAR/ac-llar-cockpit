@@ -486,6 +486,7 @@
     useEffect(() => { cargarPend(); const t = setInterval(cargarPend, 60000); window.addEventListener("acllar-pendientes-cambio", cargarPend);
       return () => { clearInterval(t); window.removeEventListener("acllar-pendientes-cambio", cargarPend); }; }, []);
     const [filtroTodos, setFiltroTodos] = useState("abiertos");
+    const [filtroTipos, setFiltroTipos] = useState(() => { try { const x = JSON.parse(localStorage.getItem("acllar_crm_filtro_tipos") || "[]"); return Array.isArray(x) ? x : []; } catch (e) { return []; } });
     const [orden, setOrden] = useOrden("acllar_orden_casos");
     const [mover, setMover] = useState(null); // { caso, tab } al soltar un caso sobre una pestaña
     const [sobre, setSobre] = useState(null); // pestaña bajo el cursor mientras se arrastra
@@ -516,11 +517,15 @@
     if (sinAcceso) return h("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "36px", textAlign: "center", color: T.inkSoft, fontSize: "14px" } },
       h("div", { style: { fontWeight: 800, fontSize: "18px", color: T.ink, marginBottom: "6px" } }, "Casos de taller"), "Tu cuenta no tiene acceso a los casos de taller. Pídeselo a Sebastián.");
 
-    const abiertosTodos = casos.filter((c) => !est(c.estado).fin);
-    const abiertos = abiertosTodos.filter((c) => !enStandby(c)); // los de standby no agobian: solo en su pestaña
     const me = yo();
+    // Filtro por tipo de caso (reparación, peritaje, gas…): se puede marcar más de uno; se recuerda en este navegador
+    const tipoDe = (c) => (TIPOS.some(([k]) => k === c.tipo) ? c.tipo : "otro");
+    const casosF = filtroTipos.length ? casos.filter((c) => filtroTipos.includes(tipoDe(c))) : casos;
     const ordVence = ordPlazo;
     const pel = (c) => (plazo(c) || {}).pel;
+    const hacerListas = (casos) => {
+    const abiertosTodos = casos.filter((c) => !est(c.estado).fin);
+    const abiertos = abiertosTodos.filter((c) => !enStandby(c)); // los de standby no agobian: solo en su pestaña
     const listas = {
       metoca: abiertos.filter((c) => pel(c) === "nos" && !pend.casos.has(c.id) && (!me || c.responsable === me || !c.responsable)).sort(ordPlazo), // con un pendiente abierto no hay nada que hacer hasta que llegue la pieza o conteste la marca
       espera: abiertos.filter((c) => ["cli", "cita"].includes(pel(c))).sort(ordPlazo),
@@ -530,6 +535,21 @@
       standby: casos.filter(enStandby).sort((a, b) => String(b.standby_at).localeCompare(String(a.standby_at))),
       todos: (filtroTodos === "abiertos" ? abiertosTodos : filtroTodos === "garantias" ? casos.filter((c) => c.estado === "en_garantias") : filtroTodos === "cerrados" ? casos.filter((c) => c.estado === "retirado" || c.estado === "concluido") : casos).slice().sort(ordVence),
     };
+    return { abiertosTodos, abiertos, listas }; };
+    const { abiertosTodos, abiertos, listas } = hacerListas(casosF);
+    const base = filtroTipos.length ? hacerListas(casos) : { abiertosTodos, abiertos, listas };
+    const enVista = vista === "tablero" ? base.abiertos : base.listas[vista] || [];
+    const nTipo = (k) => enVista.filter((c) => tipoDe(c) === k).length;
+    const togTipo = (k) => setFiltroTipos((xs) => { const n = xs.includes(k) ? xs.filter((x) => x !== k) : [...xs, k]; try { localStorage.setItem("acllar_crm_filtro_tipos", JSON.stringify(n)); } catch (e) {} return n; });
+    const quitarTipos = () => { setFiltroTipos([]); try { localStorage.removeItem("acllar_crm_filtro_tipos"); } catch (e) {} };
+    const barraTipos = vista === "pendientes" || (!filtroTipos.length && !enVista.length) ? null : h("div", { "data-crm-filtro-tipos": "1", style: { display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" } },
+      h("span", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginRight: "2px" } }, "Tipo:"),
+      TIPOS.map(([k, l]) => { const on = filtroTipos.includes(k), n = nTipo(k); if (!n && !on) return null;
+        return h("button", { key: k, "data-crm-filtro-tipo": k, "aria-pressed": on, onClick: () => togTipo(k),
+          style: { cursor: "pointer", border: `1.5px solid ${on ? T.ink : T.border}`, background: on ? T.ink : T.surface, color: on ? "#fff" : T.ink, borderRadius: "999px", padding: "4px 11px", fontSize: "12.5px", fontWeight: 700, fontFamily: "inherit", display: "inline-flex", gap: "6px", alignItems: "center" } },
+          l, h("span", { style: { fontWeight: 800, opacity: on ? 0.85 : 0.55 } }, n)); }),
+      filtroTipos.length ? h("span", { "data-crm-filtro-aviso": "1", style: { fontSize: "12.5px", color: CH.ambar.fg, fontWeight: 700, marginLeft: "6px" } }, "Filtrando: " + filtroTipos.map((k) => lbl(TIPOS, k)).join(" · "), " · ",
+        h("button", { "data-crm-filtro-quitar": "1", onClick: quitarTipos, style: { border: "none", background: "transparent", color: T.rust, cursor: "pointer", fontWeight: 800, fontSize: "12.5px", padding: 0, textDecoration: "underline", fontFamily: "inherit" } }, "quitar filtro")) : null);
     const nVencidos = listas.metoca.filter((c) => plazo(c).nivel === "vencido").length;
     const nRecordar = listas.espera.filter((c) => plazo(c).nivel === "vencido").length;
     const nReclamar = listas.prov.filter((c) => plazo(c).nivel === "vencido").length;
@@ -577,6 +597,7 @@
           nReclamar ? h(Chip, { c: "ambar" }, `${nReclamar} para reclamar al proveedor`) : null,
           h("span", { title: errSync ? errSync.ultimo_error : "", style: { fontSize: "12px", color: errSync ? T.danger : T.inkFaint } }, errSync ? "⚠ Error al sincronizar con BC" : ultSync ? `BC sincronizado ${fFechaHora(ultSync)}` : ""),
           h("button", { "data-crm-sync": "1", onClick: syncAhora, disabled: sincronizando, title: "Traer ya los cambios de BC sin esperar a los 10 minutos", style: btn(T, "s") }, sincronizando ? "Actualizando…" : "↻ Actualizar desde BC"))),
+      barraTipos,
       error ? h("div", { style: { color: T.danger, fontSize: "13px" } }, error) : null,
       cargando ? h("div", { style: { color: T.inkFaint, fontSize: "13px" } }, "Cargando…")
         : vista === "pendientes" && verPend ? h(window.AcllarPendientes, { T, F, embebido: true, onCambio: cargarPend })
