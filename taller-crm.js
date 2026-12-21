@@ -542,14 +542,8 @@
     const nTipo = (k) => enVista.filter((c) => tipoDe(c) === k).length;
     const togTipo = (k) => setFiltroTipos((xs) => { const n = xs.includes(k) ? xs.filter((x) => x !== k) : [...xs, k]; try { localStorage.setItem("acllar_crm_filtro_tipos", JSON.stringify(n)); } catch (e) {} return n; });
     const quitarTipos = () => { setFiltroTipos([]); try { localStorage.removeItem("acllar_crm_filtro_tipos"); } catch (e) {} };
-    const barraTipos = vista === "pendientes" || (!filtroTipos.length && !enVista.length) ? null : h("div", { "data-crm-filtro-tipos": "1", style: { display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" } },
-      h("span", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginRight: "2px" } }, "Tipo:"),
-      TIPOS.map(([k, l]) => { const on = filtroTipos.includes(k), n = nTipo(k); if (!n && !on) return null;
-        return h("button", { key: k, "data-crm-filtro-tipo": k, "aria-pressed": on, onClick: () => togTipo(k),
-          style: { cursor: "pointer", border: `1.5px solid ${on ? T.ink : T.border}`, background: on ? T.ink : T.surface, color: on ? "#fff" : T.ink, borderRadius: "999px", padding: "4px 11px", fontSize: "12.5px", fontWeight: 700, fontFamily: "inherit", display: "inline-flex", gap: "6px", alignItems: "center" } },
-          l, h("span", { style: { fontWeight: 800, opacity: on ? 0.85 : 0.55 } }, n)); }),
-      filtroTipos.length ? h("span", { "data-crm-filtro-aviso": "1", style: { fontSize: "12.5px", color: CH.ambar.fg, fontWeight: 700, marginLeft: "6px" } }, "Filtrando: " + filtroTipos.map((k) => lbl(TIPOS, k)).join(" · "), " · ",
-        h("button", { "data-crm-filtro-quitar": "1", onClick: quitarTipos, style: { border: "none", background: "transparent", color: T.rust, cursor: "pointer", fontWeight: 800, fontSize: "12.5px", padding: 0, textDecoration: "underline", fontFamily: "inherit" } }, "quitar filtro")) : null);
+    // Desplegable con todos los tipos de caso (cada uno con su casilla y cuántos hay en la pestaña); se pueden marcar varios
+    const barraTipos = vista === "pendientes" ? null : h(FiltroTipos, { T, sel: filtroTipos, nTipo, togTipo, quitar: quitarTipos });
     const nVencidos = listas.metoca.filter((c) => plazo(c).nivel === "vencido").length;
     const nRecordar = listas.espera.filter((c) => plazo(c).nivel === "vencido").length;
     const nReclamar = listas.prov.filter((c) => plazo(c).nivel === "vencido").length;
@@ -949,6 +943,24 @@
     if (sinCerrar.length) { const c = sinCerrar[sinCerrar.length - 1]; return { tipo: "sin_cerrar", c, mas: 0, ord: new Date(c.inicio).getTime() }; }
     const c = xs[xs.length - 1]; return { tipo: "hecha", c, mas: 0, ord: 9e15 - new Date(c.inicio).getTime() };
   };
+  function FiltroTipos({ T, sel, nTipo, togTipo, quitar }) {
+    const [abierto, setAbierto] = useState(false); const ref = useRef(null);
+    useEffect(() => { if (!abierto) return; const f = (e) => { if (ref.current && !ref.current.contains(e.target)) setAbierto(false); }; const k = (e) => { if (e.key === "Escape") setAbierto(false); };
+      document.addEventListener("mousedown", f); document.addEventListener("keydown", k); return () => { document.removeEventListener("mousedown", f); document.removeEventListener("keydown", k); }; }, [abierto]);
+    const txt = !sel.length ? "Todos" : sel.length === 1 ? lbl(TIPOS, sel[0]) : `${sel.length} tipos`;
+    return h("div", { ref, "data-crm-filtro-tipos": "1", style: { position: "relative", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+      h("button", { "data-crm-filtro-abrir": "1", "aria-haspopup": "listbox", "aria-expanded": abierto, onClick: () => setAbierto((v) => !v),
+        style: { cursor: "pointer", border: `1.5px solid ${sel.length ? T.ink : T.border}`, background: T.surface, color: T.ink, borderRadius: "10px", padding: "7px 12px", fontSize: "13px", fontFamily: "inherit", display: "inline-flex", gap: "8px", alignItems: "center" } },
+        h("span", { style: { color: T.inkSoft, fontWeight: 700 } }, "Tipo de caso:"), h("b", null, txt), h("span", { style: { fontSize: "10px", color: T.inkSoft } }, abierto ? "▲" : "▼")),
+      sel.length ? h("span", { "data-crm-filtro-aviso": "1", style: { fontSize: "12.5px", color: CH.ambar.fg, fontWeight: 700 } }, "Filtrando: " + sel.map((k) => lbl(TIPOS, k)).join(" · "), " · ",
+        h("button", { "data-crm-filtro-quitar": "1", onClick: quitar, style: { border: "none", background: "transparent", color: T.rust, cursor: "pointer", fontWeight: 800, fontSize: "12.5px", padding: 0, textDecoration: "underline", fontFamily: "inherit" } }, "quitar filtro")) : null,
+      abierto ? h("div", { role: "listbox", "aria-multiselectable": true, "data-crm-filtro-lista": "1", style: { position: "absolute", top: "calc(100% + 4px)", left: 0, zIndex: 50, background: T.surface, border: `1px solid ${T.border}`, borderRadius: "12px", boxShadow: "0 10px 30px rgba(15,27,46,.18)", padding: "6px", minWidth: "250px" } },
+        h("label", { "data-crm-filtro-tipo": "", style: { display: "flex", alignItems: "center", gap: "8px", padding: "7px 10px", borderRadius: "8px", cursor: "pointer", fontSize: "13.5px", fontWeight: 700, borderBottom: `1px solid ${T.border}`, marginBottom: "4px" } },
+          h("input", { type: "checkbox", checked: !sel.length, onChange: () => quitar() }), "Todos los tipos"),
+        TIPOS.map(([k, l]) => { const on = sel.includes(k), n = nTipo(k);
+          return h("label", { key: k, "data-crm-filtro-tipo": k, style: { display: "flex", alignItems: "center", gap: "8px", padding: "7px 10px", borderRadius: "8px", cursor: "pointer", fontSize: "13.5px", background: on ? "rgba(15,27,46,.06)" : "transparent", color: n || on ? T.ink : T.inkFaint } },
+            h("input", { type: "checkbox", checked: on, onChange: () => togTipo(k) }), h("span", { style: { flex: 1 } }, l), h("span", { style: { fontWeight: 800, color: T.inkSoft } }, n)); })) : null);
+  }
   function Lista({ T, casos: casos0, bcServ, sugerencia, onOpen, onCliente, vacio, arrastrable, orden, setOrden, citasCaso = {} }) {
     const casos = ordenar(casos0.map((c) => ({ ...c, __cita: citaDeCaso(citasCaso[c.id]) })), orden, ORDEN_CASOS);
     if (!casos.length) return h("div", { style: { background: T.surface, border: `1px solid ${T.border}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.inkSoft, fontSize: "14px" } }, vacio);
