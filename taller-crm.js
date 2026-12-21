@@ -13,7 +13,7 @@
   const ANA_TEL = "34654775591";
   const RESPONSABLES = ["Sebastián", "Gonzalo", "Pablo"];
   const CANALES = [["telefono", "Teléfono"], ["email", "Email"], ["whatsapp", "WhatsApp"], ["presencial", "En persona"], ["otro", "Otro"]];
-  const TIPOS = [["reparacion", "Reparación"], ["piezas", "Solo piezas"], ["gas", "Revisión de gas"], ["estanqueidad", "Estanqueidad"], ["aire", "Aire acondicionado"], ["peritaje", "Peritaje"], ["garantia", "Garantía"], ["otro", "Otro"]];
+  const TIPOS = [["reparacion", "Reparación"], ["piezas", "Solo piezas"], ["gas", "Revisión de gas"], ["estanqueidad", "Estanqueidad"], ["aire", "Aire acondicionado"], ["peritaje", "Reparación por seguro"], ["garantia", "Garantía"], ["otro", "Otro"]];
   // Un caso puede tener varios tipos: se guardan separados por comas en crm_casos.tipo ("gas,piezas").
   const tiposDe = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
   const lblTipos = (v) => tiposDe(v).map((k) => (TIPOS.find((t) => t[0] === k) || [k, k])[1]).join(" · ") || "—";
@@ -77,7 +77,20 @@
     cerrado: { l: "Cerrado sin completar", f: "cerrado", c: "gris", fin: true },
     descartado: { l: "Descartado", f: "cerrado", c: "gris", fin: true },
     en_garantias: { l: "En Garantías", f: "cerrado", c: "violeta", fin: true, gar: true },
+    // Reparación por seguro (tipo «peritaje»): sin presupuesto al cliente ni señal. El perito aprueba, el seguro manda el compromiso de pago y paga al final.
+    seg_peritar: { l: "Pendiente de peritar", f: "consulta", c: "ambar", seg: true, sig: [{ to: "seg_presupuesto", l: "Peritado: pasar el presupuesto al perito" }, { to: "cerrado", l: "No se repara: cerrar" }] },
+    seg_presupuesto: { l: "Peritado · presupuesto por enviar al perito", f: "presupuesto", c: "ambar", seg: true, sig: [{ to: "seg_presu_enviado", l: "Presupuesto enviado al perito", set: { seguro_estado: "enviado" } }] },
+    seg_presu_enviado: { l: "Presupuesto enviado al perito", f: "presupuesto", c: "azul", seg: true, sig: [
+      { to: "seg_compromiso", l: "El perito lo aprueba (o lo corrige)", set: { seguro_estado: "aprobado" } }, { to: "rechazado", l: "El seguro no lo cubre: cerrar", set: { seguro_estado: "rechazado" } }] },
+    seg_compromiso: { l: "Aprobado · esperando el compromiso de pago", f: "presupuesto", c: "azul", seg: true, sig: [{ to: "seg_piezas_por_pedir", l: "Compromiso de pago recibido", set: { seguro_estado: "aprobado" } }] },
+    seg_piezas_por_pedir: { l: "Compromiso recibido · piezas por pedir", f: "piezas", c: "ambar", seg: true, sig: [{ to: "seg_piezas_pedidas", l: "Piezas pedidas" }, { to: "seg_cita", l: "No hacen falta piezas: dar cita", cita: true }] },
+    seg_piezas_pedidas: { l: "Piezas pedidas", f: "piezas", c: "azul", seg: true, sig: [{ to: "seg_piezas_recibidas", l: "Piezas recibidas" }] },
+    seg_piezas_recibidas: { l: "Piezas recibidas", f: "piezas", c: "verde", seg: true, sig: [{ to: "seg_cita", l: "Cita para la reparación", cita: true }] },
+    seg_cita: { l: "Cita para la reparación", f: "cita", c: "verde", seg: true, sig: [{ to: "seg_reparado", l: "Reparación hecha" }] },
+    seg_reparado: { l: "Reparación hecha · avisar al seguro", f: "retirar", c: "ambar", seg: true, sig: [{ to: "seg_cobro", l: "Seguro avisado de que está reparado" }] },
+    seg_cobro: { l: "Seguro avisado · pendiente de cobro", f: "retirar", c: "azul", seg: true, sig: [{ to: "concluido", l: "Cobrado: cerrar el caso" }] },
   };
+  const esSegFlujo = (c) => !!(c && est(c.estado).seg);
   const est = (k) => E[k] || { l: k || "—", f: "consulta", c: "gris", sig: [] };
   const FASES = [["consulta", "Consulta"], ["presupuesto", "Presupuesto"], ["piezas", "Piezas"], ["cita", "Cita"], ["retirar", "Para retirar o enviado"]];
   const RECORRIDO = ["consulta", "presupuesto", "piezas", "cita", "retirar"];
@@ -160,8 +173,18 @@
     garantia_seguimiento: { p: "prov", a: "Esperar al fabricante", h: 168, v: "Reclamar al fabricante" },
     garantia_parcial: { p: "nos", a: "Avisar al cliente de qué cubre", h: 24 },
     cliente_avisado_cobertura: { p: "nos", a: "Pedir piezas o señal", h: 48 },
+    seg_peritar: { p: "cita", a: "Peritaje con el perito y el cliente" },
+    seg_presupuesto: { p: "nos", a: "Hacer el presupuesto en BC y enviarlo al perito", h: 48 },
+    seg_presu_enviado: { p: "seg", a: "Esperar la respuesta del perito", h: 120, v: "Reclamar al perito" },
+    seg_compromiso: { p: "seg", a: "Esperar el compromiso de pago", h: 120, v: "Reclamar el compromiso de pago" },
+    seg_piezas_por_pedir: { p: "nos", a: "Pedir las piezas", h: 48 },
+    seg_piezas_pedidas: { p: "prov", a: "Esperar las piezas (y cuadrar la cita con el cliente)", h: 360, v: "Reclamar al proveedor" },
+    seg_piezas_recibidas: { p: "nos", a: "Dar cita para la reparación", h: 48 },
+    seg_cita: { p: "cita", a: "Que venga a la reparación" },
+    seg_reparado: { p: "nos", a: "Avisar al seguro de que está reparado", h: 24 },
+    seg_cobro: { p: "seg", a: "Esperar el pago del seguro", h: 720, v: "Reclamar el pago al seguro" },
   };
-  const PELOTA = { nos: "Nosotros", cli: "Cliente", prov: "Proveedor / fabricante", cita: "Cita", standby: "Nadie (en standby)" };
+  const PELOTA = { nos: "Nosotros", cli: "Cliente", seg: "Seguro / perito", prov: "Proveedor / fabricante", cita: "Cita", standby: "Nadie (en standby)" };
   // Standby: caso enfriado que no debe aparecer en las tareas. Se pasa y se reactiva a mano; el paso no cambia.
   const enStandby = (c) => !!(c && c.standby_at && !est(c.estado).fin);
   const finDia = (d) => { const x = new Date(d); x.setHours(23, 59, 0, 0); return x; };
@@ -171,12 +194,12 @@
     const P = PL[c.estado] || { p: "nos", a: "Seguir con el caso", h: 48 };
     const now = new Date(), e0 = new Date(c.estado_at || c.created_at), pd = c.plazo_desde ? new Date(c.plazo_desde) : null, ini = pd && pd > e0 ? pd : e0;
     let pel = P.p, accion = P.a, limite;
-    if (c.estado === "piezas_recibidas" && c.cita_at && new Date(c.cita_at) > now) { pel = "cita"; accion = "Que venga a la cita (cita ya dada)"; }
+    if (["piezas_recibidas", "seg_piezas_recibidas"].includes(c.estado) && c.cita_at && new Date(c.cita_at) > now) { pel = "cita"; accion = "Que venga a la cita (cita ya dada)"; }
     if (pel === "cita") {
       if (!c.cita_at) { pel = "nos"; accion = "Poner fecha a la cita"; limite = finDia(ini); }
       else { limite = new Date(c.cita_at); if (mismoDia(limite, now) || limite < now) pel = "nos"; }
     } else limite = P.h === 0 ? finDia(ini) : new Date(ini.getTime() + P.h * 36e5);
-    const esCita = c.estado === "cita_asignada" || (c.estado === "piezas_recibidas" && accion.includes("cita ya dada"));
+    const esCita = P.p === "cita" || (["piezas_recibidas", "seg_piezas_recibidas"].includes(c.estado) && accion.includes("cita ya dada"));
     const pospuesto = c.recordar_at && new Date(c.recordar_at) > now ? new Date(c.recordar_at) : null;
     let nivel = "ok";
     if (pospuesto) nivel = "pospuesto";
@@ -529,7 +552,7 @@
     const abiertos = abiertosTodos.filter((c) => !enStandby(c)); // los de standby no agobian: solo en su pestaña
     const listas = {
       metoca: abiertos.filter((c) => pel(c) === "nos" && !pend.casos.has(c.id) && (!me || c.responsable === me || !c.responsable)).sort(ordPlazo), // con un pendiente abierto no hay nada que hacer hasta que llegue la pieza o conteste la marca
-      espera: abiertos.filter((c) => ["cli", "cita"].includes(pel(c))).sort(ordPlazo),
+      espera: abiertos.filter((c) => ["cli", "seg", "cita"].includes(pel(c))).sort(ordPlazo),
       prov: abiertos.filter((c) => pel(c) === "prov").sort(ordPlazo),
       cerrados: casos.filter((c) => ["retirado", "concluido", "recibida_cliente"].includes(c.estado)).sort((a, b) => String(b.cerrado_at || b.estado_at || "").localeCompare(String(a.cerrado_at || a.estado_at || ""))),
       descartados: casos.filter((c) => ["descartado", "cerrado", "rechazado", "sin_respuesta"].includes(c.estado)).sort((a, b) => String(b.cerrado_at || b.estado_at || "").localeCompare(String(a.cerrado_at || a.estado_at || ""))),
@@ -600,7 +623,7 @@
         : h(React.Fragment, null, h(AvisoOrden, { T, orden, setOrden, nombres: NOMBRES_CASOS }),
           vista === "todos" ? h("div", null, h(Seg, { T, opts: [["abiertos", "Abiertos"], ["garantias", "En Garantías"], ["todos", "Todos"]], value: filtroTodos, onChange: setFiltroTodos })) : null,
           vista === "espera" ? h(React.Fragment, null,
-            [["cli", "Esperando al cliente", "Nadie espera respuesta del cliente."], ["cita", "Con cita dada", null]].map(([k, tit, vac]) => {
+            [["cli", "Esperando al cliente", "Nadie espera respuesta del cliente."], ["seg", "Esperando al seguro / perito", null], ["cita", "Con cita dada", null]].map(([k, tit, vac]) => {
               const xs = listas.espera.filter((c) => pel(c) === k);
               if (!xs.length && !vac) return null;
               const frios = k === "cli" ? xs.filter((c) => { const pz = plazo(c); return pz && Date.now() - pz.desde > 7 * 864e5; }).length : 0;
@@ -1166,9 +1189,9 @@
     return await sb().from("crm_casos").update(p).eq("id", caso.id).select("*, cliente:crm_clientes(*)").single();
   }
   function MoverDialog({ T, F, caso, tab, onClose, onSaved }) {
-    const pelotas = { metoca: ["nos"], espera: ["cli", "cita"], prov: ["prov"] }[tab];
+    const pelotas = { metoca: ["nos"], espera: ["cli", "seg", "cita"], prov: ["prov"] }[tab];
     // Un caso en standby puede reactivarse en su mismo paso (o en otro de esa pestaña)
-    const opciones = tab === "cerrados" ? ["concluido", "retirado", "recibida_cliente"] : pelotas ? PASOS_MANUALES.filter((k) => pelotas.includes((PL[k] || {}).p) && (k !== caso.estado || enStandby(caso))) : [];
+    const opciones = tab === "cerrados" ? ["concluido", "retirado", "recibida_cliente"] : pelotas ? pasosDe(caso).filter((k) => pelotas.includes((PL[k] || {}).p) && (k !== caso.estado || enStandby(caso))) : [];
     const sug0 = enStandby(caso) && opciones.includes(caso.estado) ? caso.estado : null;
     const sug = (SUGERIDO[tab] || {})[caso.estado];
     const [to, setTo] = useState(sug0 || (opciones.includes(sug) ? sug : opciones[0] || ""));
@@ -1196,11 +1219,13 @@
   }
   // Cambiar de paso a mano (atrás o adelante): para cuando la realidad no sigue el orden previsto.
   const PASOS_MANUALES = Object.keys(E).filter((k) => !E[k].fin && !/^garantia_|cobertura/.test(k));
+  // Los casos de reparación por seguro solo se mueven entre sus pasos (y los demás, entre los suyos)
+  const pasosDe = (caso) => { const seg = esSegFlujo(caso) || (est(caso.estado).fin && tiposDe(caso.tipo).includes("peritaje")); return PASOS_MANUALES.filter((k) => !!E[k].seg === seg); };
   function CambioPaso({ T, caso, onConfirm, onCancel, guardando }) {
     const [to, setTo] = useState(""); const [nota, setNota] = useState(""); const [cita, setCita] = useState(toLocalInput(caso.cita_at));
     const I = inp(T);
     const parcial = ["avisado_retirar", "piezas_recibidas", "retirado"].includes(caso.estado);
-    const grupos = FASES.map(([f, n]) => [n, PASOS_MANUALES.filter((k) => E[k].f === f)]).filter(([, xs]) => xs.length);
+    const grupos = FASES.map(([f, n]) => [n, pasosDe(caso).filter((k) => E[k].f === f)]).filter(([, xs]) => xs.length);
     const necesitaCita = to === "cita_asignada";
     return h("div", { "data-cambio-paso": "1", style: { background: T.bg, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "12px", display: "flex", flexDirection: "column", gap: "10px" } },
       parcial ? h("button", { "data-paso-parcial": "1", disabled: guardando, onClick: () => onConfirm("cliente_avisado_piezas", "Entrega parcial: se llevó una parte; el resto está pedido al proveedor." + (nota.trim() ? " " + nota.trim() : ""), null), style: { ...btn(T), textAlign: "left" } },
@@ -1307,8 +1332,11 @@
       if (ok) {
         await nota(`${lbl(DOC_SEG, tipo)}: ${ok} documento${ok > 1 ? "s" : ""} subido${ok > 1 ? "s" : ""}.`);
         // El compromiso de pago es la confirmación de que el seguro paga: el peritaje pasa a «Aprobado» si aún no lo estaba
-        if (tipo === "compromiso_pago" && ["pendiente", "enviado"].includes(caso.seguro_estado || "pendiente"))
-          await guardar({ seguro_estado: "aprobado" }, "Peritaje: Aprobado (se ha subido el compromiso de pago).");
+        // En la reparación por seguro, además, el caso pasa a «piezas por pedir» si aún no había llegado ahí
+        const antesDelCompromiso = ["seg_peritar", "seg_presupuesto", "seg_presu_enviado", "seg_compromiso"].includes(caso.estado);
+        if (tipo === "compromiso_pago" && (antesDelCompromiso || ["pendiente", "enviado"].includes(caso.seguro_estado || "pendiente")))
+          await guardar({ seguro_estado: "aprobado", ...(antesDelCompromiso ? { estado: "seg_piezas_por_pedir", recordar_at: null } : {}) },
+            antesDelCompromiso ? "Compromiso de pago recibido: toca pedir las piezas." : "Peritaje: Aprobado (se ha subido el compromiso de pago).");
       }
       setTrab(null); setMsg(fallo ? "No se pudo subir algún archivo: " + fallo : malos ? `Subido. ${malos} archivo${malos > 1 ? "s" : ""} no era${malos > 1 ? "n" : ""} PDF, Word ni foto.` : ""); cargar();
     };
@@ -1379,7 +1407,7 @@
           h(Field, { T, label: "Aseguradora" }, h("input", { "aria-label": "Aseguradora", value: d.seguro_aseguradora, onChange: (e) => setD((x) => ({ ...x, seguro_aseguradora: e.target.value })), style: I })),
           h(Field, { T, label: "Nº de siniestro" }, h("input", { "aria-label": "Nº de siniestro", value: d.seguro_siniestro, onChange: (e) => setD((x) => ({ ...x, seguro_siniestro: e.target.value })), style: I })),
           h(Field, { T, label: "Perito y su contacto" }, h("input", { "aria-label": "Perito", value: d.seguro_perito, onChange: (e) => setD((x) => ({ ...x, seguro_perito: e.target.value })), style: I }))),
-        h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Presupuesto al perito"),
+        esSegFlujo(caso) ? null : h("div", null, h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft, marginBottom: "5px" } }, "Presupuesto al perito"),
           h(Seg, { T, opts: SEG_EST, value: caso.seguro_estado || "pendiente", onChange: (v) => v !== (caso.seguro_estado || "pendiente") && guardar({ seguro_estado: v }, "Peritaje: " + lbl(SEG_EST, v) + ".") })),
         h("div", { style: { display: "flex", alignItems: "flex-end", gap: "8px", flexWrap: "wrap" } },
           h(Field, { T, label: "Franquicia que paga el cliente (€)" }, h("input", { "aria-label": "Franquicia", inputMode: "decimal", value: d.franquicia, onChange: (e) => setD((x) => ({ ...x, franquicia: e.target.value })), placeholder: "p. ej. 200", style: { ...I, width: "140px", textAlign: "right" } })),
@@ -1604,14 +1632,14 @@
     };
     const paso = async (s) => {
       if (s.to === "en_garantias") return pasar();
-      if (s.to === "cita_asignada" && !pend) { setPend(s); setCitaTmp(d.cita_at || ""); return; }
+      if ((s.to === "cita_asignada" || s.cita) && !pend) { setPend(s); setCitaTmp(d.cita_at || ""); return; }
       if (s.envio) { setEnvioPend(s); return; } // pide agencia, nº de seguimiento y dirección
       if (s.to === "concluido") { const { data: tp } = await sb().from("caso_trabajos").select("descripcion").eq("caso_id", caso.id).eq("anulado", false).is("hecho_at", null);
         if ((tp || []).length && !window.confirm(`Quedan ${tp.length} trabajo${tp.length > 1 ? "s" : ""} sin marcar como hecho${tp.length > 1 ? "s" : ""}: ${tp.map((x) => x.descripcion).join(" · ")}. ¿Concluir igualmente?`)) return; }
       const patch = { estado: s.to, recordar_at: null, ...(s.set || {}) };
       if (est(s.to).fin) patch.cerrado_at = NOW;
-      if (s.to === "cita_asignada") patch.cita_at = fromLocalInput(citaTmp);
-      if (await guardar(patch)) { if (s.to === "cita_asignada" && mecTmp) { await ponerMecanico({ caso_id: caso.id }, mecTmp); onRefresh && onRefresh(); } setPend(null); setMecTmp(null); }
+      if (s.to === "cita_asignada" || s.cita) patch.cita_at = fromLocalInput(citaTmp);
+      if (await guardar(patch)) { if ((s.to === "cita_asignada" || s.cita) && mecTmp) { await ponerMecanico({ caso_id: caso.id }, mecTmp); onRefresh && onRefresh(); } setPend(null); setMecTmp(null); }
     };
     const guardarDatos = () => {
       const p = {};
@@ -1884,7 +1912,7 @@
       h("div", { style: { padding: "16px 20px 40px", display: "flex", flexDirection: "column", gap: "14px" } },
         h(Box, { T }, h(Lbl, { T }, "Recorrido"),
           s.gar ? null : h("div", { style: { display: "grid", gridTemplateColumns: "repeat(5, minmax(0,1fr))", gap: "4px", fontSize: "10.5px", fontWeight: 700, textAlign: "center" } },
-            RECORRIDO.map((f, i) => { const done = s.f === "cerrado" || i < fi, cur = i === fi; return h("div", { key: f, style: { borderRadius: "6px", padding: "6px 2px", background: cur ? T.rust : done ? CH.verde.bg : T.bgAlt, color: cur ? "#fff" : done ? CH.verde.fg : T.inkSoft } }, ["Consulta", "Presup.", "Piezas", "Cita", "Retirar"][i]); })),
+            RECORRIDO.map((f, i) => { const done = s.f === "cerrado" || i < fi, cur = i === fi; return h("div", { key: f, style: { borderRadius: "6px", padding: "6px 2px", background: cur ? T.rust : done ? CH.verde.bg : T.bgAlt, color: cur ? "#fff" : done ? CH.verde.fg : T.inkSoft } }, (esSegFlujo(caso) ? ["Peritaje", "Presup. perito", "Piezas", "Reparación", "Cobro"] : ["Consulta", "Presup.", "Piezas", "Cita", "Retirar"])[i]); })),
           h("div", { style: { marginTop: "12px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } }, h("span", { style: { fontSize: "12px", color: T.inkSoft } }, "Estado actual"), h(Chip, { c: s.c, style: { fontSize: "13px" } }, s.l), chipPlazo(plazo(caso)) ? h(Chip, { c: chipPlazo(plazo(caso)).c }, chipPlazo(plazo(caso)).t) : null),
           s.gar ? null : s.fin ? h("div", { style: { marginTop: "10px", display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } }, caso.estado === "recibida_cliente" && caso.enviado_at ? h("div", { style: { width: "100%" } }, h(EnvioInfo, { T, x: caso, cliente: caso.cliente, que: "la pieza que nos pediste" })) : null, caso.motivo_cierre ? h("div", { "data-crm-motivo": "1", style: { fontSize: "13px", background: T.bg, borderRadius: "8px", padding: "8px 10px", flex: "1 1 100%", whiteSpace: "pre-wrap" } }, h("b", null, "Motivo del cierre: "), caso.motivo_cierre) : null, cambiando ? h("div", { style: { flex: "1 1 100%" } }, h(CambioPaso, { T, caso, guardando, onConfirm: cambiarPaso, onCancel: () => setCambiando(false) }))
               : h("button", { "data-crm-reabrir": "1", onClick: () => setCambiando(true), disabled: guardando, style: btn(T) }, "Reabrir en un paso…"))
@@ -2350,7 +2378,7 @@
           if (faltan.length) { const up = await sb().from("crm_clientes").update({ vehiculos: [...vs, ...faltan] }).eq("id", cliente.id); if (up.error) throw up.error; nuevoVeh = faltan.some((e) => !e.bc_ps); }
         }
         if (nuevoVeh && cliente.bc_no) enviarABC(cliente.id, false).catch(() => {}); // crea el producto de servicio en BC en segundo plano
-        const ins = await sb().from("crm_casos").insert({ cliente_id: cliente.id, vehiculo: elegido ? vehTxt(elegido) : null, vehiculos_extra: elegidos.slice(1).map((e) => vehTxt(e)).filter(Boolean), canal: k.canal, tipo: k.tipo || "otro", consulta: k.consulta.trim(), estado: "pendiente_respuesta", rama: tieneGar(k.tipo) ? "garantia" : null,
+        const ins = await sb().from("crm_casos").insert({ cliente_id: cliente.id, vehiculo: elegido ? vehTxt(elegido) : null, vehiculos_extra: elegidos.slice(1).map((e) => vehTxt(e)).filter(Boolean), canal: k.canal, tipo: k.tipo || "otro", consulta: k.consulta.trim(), estado: !tieneGar(k.tipo) && tiposDe(k.tipo).includes("peritaje") ? "seg_peritar" : "pendiente_respuesta", rama: tieneGar(k.tipo) ? "garantia" : tiposDe(k.tipo).includes("peritaje") ? "seguro" : null,
           proxima_accion: null, responsable: k.responsable || null, fecha_limite: null }).select("*, cliente:crm_clientes(*)").single();
         if (ins.error) throw ins.error;
         if (tieneGar(k.tipo)) { const r = await pasarAGarantias(ins.data); await guardarFotoDoc(ins.data, r.gid); onCreated(r.caso, r.gid); return; }

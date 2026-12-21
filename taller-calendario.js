@@ -570,7 +570,7 @@
     useEffect(() => { if (garSel) setD((x) => ({ ...x, tipo: x.tipo === "taller" ? "garantia" : x.tipo })); }, [garSel && garSel.id]);
     // ¿se puede pasar el caso / la garantía a "cita"?
     const opcCita = (() => { if (garSel) { const EG = (window.AcllarGarantias && window.AcllarGarantias._test && window.AcllarGarantias._test.EST) || {}; const s = ((EG[garSel.estado] || {}).sig || []).find((x) => x.to === "cita_asignada" && garSel.estado !== "cita_asignada"); return s ? { tabla: "garantias", id: garSel.id, s, l: "Pasar el expediente a «Cita asignada»" } : null; }
-      if (casoSel && U.est) { const s = (U.est(casoSel.estado).sig || []).find((x) => x.to === "cita_asignada"); return s ? { tabla: "crm_casos", id: casoSel.id, s, l: `Pasar el caso a «${U.est("cita_asignada").l}»` } : null; } return null; })();
+      if (casoSel && U.est) { const s = (U.est(casoSel.estado).sig || []).find((x) => x.to === "cita_asignada" || x.cita); return s ? { tabla: "crm_casos", id: casoSel.id, s, l: `Pasar el caso a «${U.est(s.to).l}»` } : null; } return null; })();
     // Rango elegido
     const rango = () => { const base = deKey(d.fecha); if (d.todo_dia) return [base, addD(base, 1)]; const [h1, m1] = d.desde.split(":").map(Number); const [h2, m2] = d.hasta.split(":").map(Number); return [conMin(base, h1 * 60 + m1), conMin(base, h2 * 60 + m2)]; };
     // Avisos: el mecánico ya tiene otra cita a esa hora
@@ -626,7 +626,7 @@
         const r = inicial.id ? await sb().from("citas").update(row).eq("id", inicial.id).select("*").single() : await sb().from("citas").insert(row).select("*").single();
         if (r.error) throw r.error;
         if (casoSel && cuenta && citaPrueba.horas_estimadas != null && Number(casoSel.horas_estimadas) !== citaPrueba.horas_estimadas) await sb().from("crm_casos").update({ horas_estimadas: citaPrueba.horas_estimadas }).eq("id", casoSel.id);
-        if (opcCita && pasar) { const p = await sb().from(opcCita.tabla).update({ estado: "cita_asignada", ...(opcCita.s.set || {}) }).eq("id", opcCita.id); if (p.error) throw p.error; }
+        if (opcCita && pasar) { const p = await sb().from(opcCita.tabla).update({ estado: opcCita.s.to || "cita_asignada", ...(opcCita.s.set || {}) }).eq("id", opcCita.id); if (p.error) throw p.error; }
         onSaved(r.data);
       } catch (e) { setErr("No se pudo guardar: " + (e.message || e)); setGuardando(false); }
     };
