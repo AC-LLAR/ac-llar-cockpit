@@ -2269,5 +2269,14 @@
   window.AcllarCRM = CRMView;
   window.AcllarCRM._test = { E, PL, plazo, chipPlazo, textoEvento };
   // Piezas compartidas con taller-garantias.js
-  window.AcllarCRM._ui = { telsDe, telMovil, comprimirFoto, fotosLigadas, MECANICOS_CAL, colorMec, ElegirMecanico, ponerMecanico, MecanicoCita, E, est, lblTipos, darCitaCal, verCal, numsGestion, EnvioBox, EnvioInfo, VisorFotos, NombreLink, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, esNueva, SegMulti, tiposDe, difVeh, bastidorDeAlias, CeldaClave, ZonaFotos, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, TIPOS_CLI, BITACORA, CLASES, telWa, irA, yo, fLarga, enviarABC, h, CH, Chip, btn, inp, Lbl, Box, Row, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, toLocalInput, fromLocalInput, eur, nombreCli, normMat, asVeh, vehTxt, vehDeBC, mismoVeh, buscarClientes, ResultadoCliente, qSafe, horas, mismoDia, pad, TIPOS, lbl };
+  // Campo de fecha que se puede escribir a mano: mientras se teclea, el navegador da fechas a medias ("" o año 0002);
+  // solo se avisa del cambio cuando la fecha está completa (año 2000–2100). Lo incompleto se queda en el campo sin romper nada.
+  const fechaOk = (v) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ""))) return false; const [y, m, d] = v.split("-").map(Number); const x = new Date(y, m - 1, d);
+    return y >= 2000 && y <= 2100 && x.getFullYear() === y && x.getMonth() === m - 1 && x.getDate() === d; };
+  const FechaInput = (props) => { const { value, onChange, vacio, ...rest } = props; const [txt, setTxt] = React.useState(value || "");
+    React.useEffect(() => { setTxt(value || ""); }, [value]);
+    return h("input", { ...rest, type: "date", value: txt,
+      onChange: (e) => { const v = e.target.value; setTxt(v); if (fechaOk(v) || (vacio && v === "")) onChange({ target: { value: v, type: "date" } }); },
+      onBlur: (e) => { if (!(fechaOk(txt) || (vacio && txt === ""))) setTxt(value || ""); if (rest.onBlur) rest.onBlur(e); } }); };
+  window.AcllarCRM._ui = { FechaInput, fechaOk, telsDe, telMovil, comprimirFoto, fotosLigadas, MECANICOS_CAL, colorMec, ElegirMecanico, ponerMecanico, MecanicoCita, E, est, lblTipos, darCitaCal, verCal, numsGestion, EnvioBox, EnvioInfo, VisorFotos, NombreLink, CitasHoy, cmpTxt, ordenar, useOrden, ThOrd, AvisoOrden, ChipNueva, esNueva, SegMulti, tiposDe, difVeh, bastidorDeAlias, CeldaClave, ZonaFotos, CierreBox, NuevaConsulta, Bitacora, ClientePanel, ChipCli, TIPOS_CLI, BITACORA, CLASES, telWa, irA, yo, fLarga, enviarABC, h, CH, Chip, btn, inp, Lbl, Box, Row, Field, Seg, Drawer, sb, quien, fFecha, fFechaHora, toLocalInput, fromLocalInput, eur, nombreCli, normMat, asVeh, vehTxt, vehDeBC, mismoVeh, buscarClientes, ResultadoCliente, qSafe, horas, mismoDia, pad, TIPOS, lbl };
 })();

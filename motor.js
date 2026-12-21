@@ -2755,6 +2755,20 @@ const inicioOT =
   // "Garantías" = expedientes de garantía/chasis (taller-garantias.js → window.AcllarGarantias).
   // Dentro de CASOS, la solapa «Se fueron con pendientes» la pinta taller-pendientes.js (window.AcllarPendientes).
   const TALLER_TABS = [{ id: "clientes", label: "CASOS" }, { id: "calendario", label: "CALENDARIO" }, { id: "garantias", label: "GARANT\xCDAS" }, { id: "montajes", label: "VEH\xCDCULOS NUEVOS" }, { id: "ocasion", label: "VEH\xCDCULOS DE OCASI\xD3N" }, { id: "fuera", label: "FUERA DE TALLER" }];
+  // Red de seguridad del TALLER: si una pestaña falla al pintarse, se ve un aviso con «Reintentar» en vez de la página en blanco.
+  class TallerBoundary extends Component {
+    constructor(props) { super(props); this.state = { error: null }; }
+    static getDerivedStateFromError(e) { return { error: e }; }
+    componentDidCatch(e, info) { try { console.error("[Taller] error al pintar la pestaña:", e, info && info.componentStack); } catch (x) {} }
+    render() {
+      if (!this.state.error) return this.props.children;
+      return React.createElement("div", { "data-taller-error": "1", style: { background: T.surface, border: `1px solid ${T.danger}`, borderRadius: "14px", padding: "28px", textAlign: "center", color: T.ink, fontFamily: F.body } },
+        React.createElement("div", { style: { fontSize: "32px", marginBottom: "8px" } }, "\u26A0\uFE0F"),
+        React.createElement("div", { style: { fontWeight: 800, fontSize: "16px", marginBottom: "6px" } }, "Ha habido un error en esta pesta\xF1a"),
+        React.createElement("div", { style: { fontSize: "13px", color: T.inkSoft, marginBottom: "16px" } }, "Lo que no estuviera guardado se ha perdido; vuelve a intentarlo. Detalle: " + String(this.state.error && this.state.error.message || this.state.error)),
+        React.createElement("button", { onClick: () => this.setState({ error: null }), style: { background: T.brand, color: "#fff", border: "none", padding: "9px 20px", borderRadius: "10px", cursor: "pointer", fontWeight: 700, fontSize: "14px", fontFamily: F.body } }, "Reintentar"));
+    }
+  }
   const TallerView = ({ flota }) => {
     const rolT = window.acllarCloud && window.acllarCloud.rol ? window.acllarCloud.rol() : null;
     const TABS = TALLER_TABS.filter((t) => t.id !== "fuera" || rolT !== "comercial"); // comercial: sin FUERA DE TALLER
@@ -2768,7 +2782,7 @@ const inicioOT =
         React.createElement("div", { role: "tablist", style: { maxWidth: ancho, margin: "0 auto", display: "flex", gap: "2px", minHeight: "44px", alignItems: "center" } },
           TABS.map((t) => { const on = t.id === tab; return React.createElement("button", { key: t.id, role: "tab", "aria-selected": on, "data-taller-tab": t.id, onClick: () => ir(t.id), style: { display: "flex", alignItems: "center", padding: "12px 14px", border: "none", background: "transparent", color: on ? T.ink : T.inkSoft, fontSize: "14px", fontWeight: 700, fontFamily: F.body, borderBottom: `3px solid ${on ? T.brand : "transparent"}`, marginBottom: "-1px", cursor: "pointer" } }, t.label); }))),
       React.createElement("main", { style: { maxWidth: ancho, margin: "0 auto", padding: "24px 28px 60px" } },
-        Comp ? React.createElement(Comp, { key: tab, T, F, flota: flota || [] })
+        Comp ? React.createElement(TallerBoundary, { key: tab }, React.createElement(Comp, { T, F, flota: flota || [] }))
           : React.createElement("div", { style: { background: T.surface, border: `1px dashed ${T.border}`, borderRadius: "14px", padding: "40px 28px", textAlign: "center", color: T.inkSoft } }, "No se pudo cargar esta pesta\xF1a. Recarga la p\xE1gina (F5).")));
   };
   // Cuentas de comercial: solo ven TALLER → Clientes, sin datos de alquiler.

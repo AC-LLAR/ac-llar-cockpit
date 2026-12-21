@@ -861,7 +861,7 @@
       citas && citas.length ? h("div", null, citas.map(lin)) : citas && !montado ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Todavía no hay horas reservadas en el calendario.") : null,
       f ? h("div", { "data-vn-plan-form": "1", style: { marginTop: "10px", background: T.bg, borderRadius: "10px", padding: "10px", display: "flex", flexDirection: "column", gap: "8px" } },
         h("div", { style: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" } },
-          h(Field, { T, label: "Día" }, h("input", { type: "date", "aria-label": "Día del bloque", value: f.fecha, onChange: (e) => fijar({ fecha: e.target.value }), style: { ...I, width: "auto" } })),
+          h(Field, { T, label: "Día" }, h(U.FechaInput || "input", { type: "date", "aria-label": "Día del bloque", value: f.fecha, onChange: (e) => fijar({ fecha: e.target.value }), style: { ...I, width: "auto" } })),
           h(Field, { T, label: "Mecánico" }, h("select", { "aria-label": "Mecánico del bloque", value: f.mecanico, onChange: (e) => { const mec = e.target.value; const b = C.bloquesDe(mec, f.fecha)[0]; fijar({ mecanico: mec, desde: hhmm(b[0]), hasta: hhmm(b[1]), horas: "" }); }, style: { ...I, width: "auto" } }, C.MEC_CUPO.map((x) => h("option", { key: x, value: x }, x)))),
           h(Field, { T, label: "Desde" }, h("input", { type: "time", step: 900, "aria-label": "Desde", value: f.desde, onChange: (e) => fijar({ desde: e.target.value, horas: "" }), style: { ...I, width: "auto" } })),
           h(Field, { T, label: "Hasta" }, h("input", { type: "time", step: 900, "aria-label": "Hasta", value: f.hasta, onChange: (e) => fijar({ hasta: e.target.value, horas: "" }), style: { ...I, width: "auto" } })),

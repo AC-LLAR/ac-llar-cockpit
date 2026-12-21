@@ -9,6 +9,7 @@
   const U = window.AcllarCRM._ui;
   const { h, Chip, btn, inp, Lbl, Box, Field, Seg, Drawer, sb, quien, nombreCli, normMat, asVeh, vehTxt, buscarClientes, ResultadoCliente, qSafe, irA, telWa, telMovil, telsDe, pad, fFechaHora, lblTipos } = U;
   const { useState, useEffect, useRef, useMemo } = React;
+  const FechaInput = U.FechaInput || ((p) => h("input", { ...p, type: "date" }));
 
   // ---------- configuración ----------
   const MECANICOS = U.MECANICOS_CAL || [["Ali", "#2563EB"], ["Carlos", "#16A34A"], ["Hugo", "#EA580C"], ["Nicolás", "#9333EA"], ["Agente externo", "#0E7490"]];
@@ -480,7 +481,7 @@
         h(Field, { T, label: "Mecánico" }, h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, MECANICOS.filter(([m]) => m !== "Agente externo").map(([m, col]) => h("button", { key: m, type: "button", "data-cal-bloque-mec": m,
           onClick: () => { setHoras(""); setMecs((x) => (x.includes(m) ? x.filter((y) => y !== m) : [...x, m])); }, style: { ...btn(T, mecs.includes(m) ? "p" : "s"), ...(mecs.includes(m) ? { background: col, borderColor: col } : {}) } }, m)))),
         h("div", { style: { display: "flex", gap: "10px", alignItems: "flex-end", flexWrap: "wrap" } },
-          h(Field, { T, label: "Día" }, h("input", { type: "date", "aria-label": "Día del bloque", value: fecha, onChange: (ev) => { setHoras(""); setFecha(ev.target.value); }, style: { ...I, width: "auto" } })),
+          h(Field, { T, label: "Día" }, h(FechaInput, { "aria-label": "Día del bloque", value: fecha, onChange: (ev) => { setHoras(""); setFecha(ev.target.value); }, style: { ...I, width: "auto" } })),
           h(Field, { T, label: "Empieza" }, h("input", { type: "time", step: 900, "aria-label": "Empieza", value: desde, onChange: (ev) => { desdeTocado.current = true; setDesde(ev.target.value); }, style: { ...I, width: "auto" } })),
           h(Field, { T, label: "Horas de trabajo" }, h("input", { type: "number", min: 0.25, step: 0.25, "aria-label": "Horas del bloque", value: horas, onChange: (ev) => setHoras(ev.target.value), style: { ...I, width: "90px" } })),
           e && e > a ? h("div", { style: { fontSize: "13px", paddingBottom: "9px" } }, `hasta las ${hm(e)}`) : null),
@@ -642,7 +643,7 @@
         h(Seg, { T, opts: TIPOS.map((x) => [x[0], `${x[2]} ${x[1]}`]), value: d.tipo, onChange: setK("tipo") }),
         // cuándo
         h("div", { style: { display: "grid", gridTemplateColumns: "1.3fr 1fr 1fr auto", gap: "8px", alignItems: "end" } },
-          h(Field, { T, label: "Día" }, h("input", { type: "date", "aria-label": "Día", value: d.fecha, onChange: setK("fecha"), style: I })),
+          h(Field, { T, label: "Día" }, h(FechaInput, { "aria-label": "Día", value: d.fecha, onChange: setK("fecha"), style: I })),
           h(Field, { T, label: "Desde" }, h("input", { type: "time", step: 900, "aria-label": "Desde", value: d.desde, disabled: d.todo_dia, onChange: (e) => { tocado.current = true; setHorasTxt(null); const v = e.target.value; setD((x) => { const [h1, m1] = x.desde.split(":").map(Number), [h2, m2] = x.hasta.split(":").map(Number), [h3, m3] = v.split(":").map(Number); const dur = Math.max(SNAP, h2 * 60 + m2 - h1 * 60 - m1); const t2 = Math.min(23 * 60 + 45, h3 * 60 + m3 + dur); return { ...x, desde: v, hasta: `${pad(Math.floor(t2 / 60))}:${pad(t2 % 60)}` }; }); }, style: I })),
           h(Field, { T, label: "Hasta" }, h("input", { type: "time", step: 900, "aria-label": "Hasta", value: d.hasta, disabled: d.todo_dia, onChange: (e) => { tocado.current = true; setHorasTxt(null); setK("hasta")(e); }, style: I })),
           h("label", { style: { display: "flex", gap: "6px", alignItems: "center", fontSize: "13px", paddingBottom: "10px", whiteSpace: "nowrap" } }, h("input", { type: "checkbox", "aria-label": "Todo el día", checked: d.todo_dia, onChange: setK("todo_dia") }), "Todo el día")),
@@ -873,8 +874,8 @@
         h(Field, { T, label: "Persona" }, h("input", { "aria-label": "Persona", list: "cal-personas", value: d.persona, onChange: setK("persona"), placeholder: "Nombre", style: I }),
           h("datalist", { id: "cal-personas" }, personas.map((x) => h("option", { key: x, value: x })))),
         h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
-          h(Field, { T, label: "Desde" }, h("input", { type: "date", "aria-label": "Desde", value: d.desde, onChange: setK("desde"), style: I })),
-          h(Field, { T, label: "Hasta (incluido)" }, h("input", { type: "date", "aria-label": "Hasta", value: d.hasta, min: d.desde, onChange: setK("hasta"), style: I }))),
+          h(Field, { T, label: "Desde" }, h(FechaInput, { "aria-label": "Desde", value: d.desde, onChange: setK("desde"), style: I })),
+          h(Field, { T, label: "Hasta (incluido)" }, h(FechaInput, { "aria-label": "Hasta", value: d.hasta, min: d.desde, onChange: setK("hasta"), style: I }))),
         esHor ? h("div", { "data-cal-vac-horario": "1", style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
           [["a1", "Entra"], ["b1", "Sale"], ["a2", "Vuelve (opcional)"], ["b2", "Sale (opcional)"]].map(([k, l]) => h(Field, { key: k, T, label: l }, h("input", { type: "time", step: 900, "aria-label": l, value: tr[k], onChange: (e) => setTr((x) => ({ ...x, [k]: e.target.value })), style: I })))) : null,
         h(Field, { T, label: "Nota (opcional)" }, h("input", { "aria-label": "Nota", value: d.nota, onChange: setK("nota"), style: I })),
