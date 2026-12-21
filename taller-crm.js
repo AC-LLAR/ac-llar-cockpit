@@ -519,8 +519,9 @@
 
     const me = yo();
     // Filtro por tipo de caso (reparación, peritaje, gas…): se puede marcar más de uno; se recuerda en este navegador
-    const tipoDe = (c) => (TIPOS.some(([k]) => k === c.tipo) ? c.tipo : "otro");
-    const casosF = filtroTipos.length ? casos.filter((c) => filtroTipos.includes(tipoDe(c))) : casos;
+    // Un caso puede tener varios tipos ("reparacion,peritaje"): sale en cada uno de ellos
+    const tiposCaso = (c) => { const xs = tiposDe(c.tipo).map((k) => (TIPOS.some(([t]) => t === k) ? k : "otro")); return xs.length ? xs : ["otro"]; };
+    const casosF = filtroTipos.length ? casos.filter((c) => tiposCaso(c).some((k) => filtroTipos.includes(k))) : casos;
     const ordVence = ordPlazo;
     const pel = (c) => (plazo(c) || {}).pel;
     const hacerListas = (casos) => {
@@ -539,7 +540,7 @@
     const { abiertosTodos, abiertos, listas } = hacerListas(casosF);
     const base = filtroTipos.length ? hacerListas(casos) : { abiertosTodos, abiertos, listas };
     const enVista = vista === "tablero" ? base.abiertos : base.listas[vista] || [];
-    const nTipo = (k) => enVista.filter((c) => tipoDe(c) === k).length;
+    const nTipo = (k) => enVista.filter((c) => tiposCaso(c).includes(k)).length;
     const togTipo = (k) => setFiltroTipos((xs) => { const n = xs.includes(k) ? xs.filter((x) => x !== k) : [...xs, k]; try { localStorage.setItem("acllar_crm_filtro_tipos", JSON.stringify(n)); } catch (e) {} return n; });
     const quitarTipos = () => { setFiltroTipos([]); try { localStorage.removeItem("acllar_crm_filtro_tipos"); } catch (e) {} };
     // Desplegable con todos los tipos de caso (cada uno con su casilla y cuántos hay en la pestaña); se pueden marcar varios
