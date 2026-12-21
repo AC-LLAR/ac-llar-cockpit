@@ -1269,10 +1269,13 @@
   // Peritaje / seguro: un solo presupuesto y una sola factura; lo que cambia es quién paga:
   // el cliente la franquicia y el seguro el resto. Cada parte se marca como pagada por separado.
   const esPeritaje = (caso) => tiposDe(caso.tipo).includes("peritaje");
-  // Documentos del seguro de un caso de peritación: la peritación del vehículo y el compromiso de pago (PDF o foto).
+  // Documentos del seguro de un caso de peritación: la peritación del vehículo y el compromiso de pago (PDF, Word o foto).
   // Se guardan en el almacén privado "casos" (<caso>/docs/); «Quitar» solo los oculta (quedan en el historial).
   const DOC_SEG = [["peritacion", "Peritación del vehículo"], ["compromiso_pago", "Compromiso de pago"]];
-  const esDocOk = (f) => /^image\//.test(f.type || "") || f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
+  const WORD = { doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+  const extDe = (f) => ((String(f.name || "").match(/\.([a-z0-9]+)$/i) || [])[1] || "").toLowerCase();
+  const esWord = (f) => ["doc", "docx"].includes(extDe(f)) || Object.values(WORD).includes(f.type);
+  const esDocOk = (f) => /^image\//.test(f.type || "") || f.type === "application/pdf" || extDe(f) === "pdf" || esWord(f);
   const pesoTxt = (n) => (n == null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   function DocsSeguro({ T, caso, guardar }) {
     const [docs, setDocs] = useState(null); const [urls, setUrls] = useState({}); const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(null); const [sobre, setSobre] = useState(null);
@@ -1287,13 +1290,13 @@
     const nota = (texto) => sb().from("crm_eventos").insert({ tipo: "bitacora", detalle: { clase: "nota" }, texto, caso_id: caso.id, cliente_id: caso.cliente_id || null });
     const subir = async (tipo, files) => {
       const fs = Array.from(files || []); const buenos = fs.filter(esDocOk); const malos = fs.length - buenos.length;
-      if (!buenos.length) { setMsg(malos ? "Solo se pueden subir PDF o fotos." : ""); return; }
+      if (!buenos.length) { setMsg(malos ? "Solo se pueden subir PDF, Word (.doc o .docx) o fotos." : ""); return; }
       setTrab(tipo); setMsg(`Subiendo ${buenos.length} archivo${buenos.length > 1 ? "s" : ""}…`); let ok = 0, fallo = "";
       for (const f of buenos) {
-        const pdf = !/^image\//.test(f.type || "");
-        const blob = !pdf && f.size > 6 * 1048576 ? await comprimirFoto(f) : f; // los documentos se guardan tal cual (que se lean bien); solo se reducen fotos enormes
-        const mime = pdf ? "application/pdf" : blob.type || f.type || "image/jpeg";
-        const ext = pdf ? "pdf" : (mime.split("/")[1] || "jpg").replace("jpeg", "jpg");
+        const img = /^image\//.test(f.type || "") && !esWord(f), word = esWord(f), pdf = !img && !word;
+        const blob = img && f.size > 6 * 1048576 ? await comprimirFoto(f) : f; // los documentos se guardan tal cual (que se lean bien); solo se reducen fotos enormes
+        const ext = word ? (extDe(f) === "doc" ? "doc" : "docx") : pdf ? "pdf" : ((blob.type || f.type || "image/jpeg").split("/")[1] || "jpg").replace("jpeg", "jpg");
+        const mime = word ? WORD[ext] : pdf ? "application/pdf" : blob.type || f.type || "image/jpeg";
         const path = `${caso.id}/docs/${tipo}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
         const up = await sb().storage.from("casos").upload(path, blob, { contentType: mime, upsert: false });
         if (up.error) { fallo = up.error.message; continue; }
@@ -1306,7 +1309,7 @@
         if (tipo === "compromiso_pago" && ["pendiente", "enviado"].includes(caso.seguro_estado || "pendiente"))
           await guardar({ seguro_estado: "aprobado" }, "Peritaje: Aprobado (se ha subido el compromiso de pago).");
       }
-      setTrab(null); setMsg(fallo ? "No se pudo subir algún archivo: " + fallo : malos ? `Subido. ${malos} archivo${malos > 1 ? "s" : ""} no era${malos > 1 ? "n" : ""} PDF ni foto.` : ""); cargar();
+      setTrab(null); setMsg(fallo ? "No se pudo subir algún archivo: " + fallo : malos ? `Subido. ${malos} archivo${malos > 1 ? "s" : ""} no era${malos > 1 ? "n" : ""} PDF, Word ni foto.` : ""); cargar();
     };
     const quitar = async (x) => {
       if (!window.confirm(`¿Quitar «${x.nombre || lbl(DOC_SEG, x.tipo)}»? Deja de verse aquí (queda en el historial).`)) return;
@@ -1325,10 +1328,10 @@
           h("b", { style: { fontSize: "13.5px" } }, l),
           xs.length ? h(Chip, { c: "verde" }, `✓ ${xs.length > 1 ? xs.length + " documentos" : "Subido"}`) : h(Chip, { c: "ambar" }, "Falta"),
           h("div", { style: { flex: 1 } }),
-          h("button", { "data-crm-docseg-subir": t, disabled: !!trab, onClick: () => refDe(t).current && refDe(t).current.click(), style: btn(T, "s") }, trab === t ? "Subiendo…" : "📎 Subir PDF o foto"),
-          h("input", { ref: refDe(t), type: "file", accept: "application/pdf,.pdf,image/*", multiple: true, style: { display: "none" }, onChange: (e) => { subir(t, e.target.files); e.target.value = ""; } })),
+          h("button", { "data-crm-docseg-subir": t, disabled: !!trab, onClick: () => refDe(t).current && refDe(t).current.click(), style: btn(T, "s") }, trab === t ? "Subiendo…" : "📎 Subir PDF, Word o foto"),
+          h("input", { ref: refDe(t), type: "file", accept: "application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*", multiple: true, style: { display: "none" }, onChange: (e) => { subir(t, e.target.files); e.target.value = ""; } })),
         xs.length ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "6px" } }, xs.map((x) => h("div", { key: x.id, "data-crm-docseg-doc": x.id, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", flexWrap: "wrap" } },
-          h("span", null, /pdf/.test(x.mime || "") ? "📄" : "🖼"),
+          h("span", null, /pdf/.test(x.mime || "") ? "📄" : /word|msword/.test(x.mime || "") ? "📝" : "🖼"),
           urls[x.path] ? h("a", { href: urls[x.path], target: "_blank", rel: "noopener", "data-crm-docseg-abrir": x.id, style: { color: T.ink, fontWeight: 700 } }, x.nombre || lbl(DOC_SEG, x.tipo)) : h("b", null, x.nombre || lbl(DOC_SEG, x.tipo)),
           h("span", { style: { color: T.inkSoft } }, [fFechaHora(x.created_at), x.created_by ? quien(x.created_by) : "", pesoTxt(x.tamano)].filter(Boolean).join(" · ")),
           h("div", { style: { flex: 1 } }),
