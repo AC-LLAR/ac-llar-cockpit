@@ -1236,6 +1236,80 @@
   // Peritaje / seguro: un solo presupuesto y una sola factura; lo que cambia es quién paga:
   // el cliente la franquicia y el seguro el resto. Cada parte se marca como pagada por separado.
   const esPeritaje = (caso) => tiposDe(caso.tipo).includes("peritaje");
+  // Documentos del seguro de un caso de peritación: la peritación del vehículo y el compromiso de pago (PDF o foto).
+  // Se guardan en el almacén privado "casos" (<caso>/docs/); «Quitar» solo los oculta (quedan en el historial).
+  const DOC_SEG = [["peritacion", "Peritación del vehículo"], ["compromiso_pago", "Compromiso de pago"]];
+  const esDocOk = (f) => /^image\//.test(f.type || "") || f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
+  const pesoTxt = (n) => (n == null ? "" : n >= 1048576 ? `${(n / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  function DocsSeguro({ T, caso, guardar }) {
+    const [docs, setDocs] = useState(null); const [urls, setUrls] = useState({}); const [msg, setMsg] = useState(""); const [trab, setTrab] = useState(null); const [sobre, setSobre] = useState(null);
+    const refP = useRef(null), refC = useRef(null); const refDe = (t) => (t === "peritacion" ? refP : refC);
+    const cargar = async () => {
+      if (!sb()) return;
+      const r = await sb().from("crm_caso_documentos").select("*").eq("caso_id", caso.id).eq("anulada", false).order("created_at");
+      const xs = r.data || []; setDocs(xs);
+      if (xs.length) { const u = await sb().storage.from("casos").createSignedUrls(xs.map((x) => x.path), 3600); const m = {}; (u.data || []).forEach((y) => { if (y.signedUrl) m[y.path] = y.signedUrl; }); setUrls(m); }
+    };
+    useEffect(() => { cargar(); }, [caso.id]);
+    const nota = (texto) => sb().from("crm_eventos").insert({ tipo: "bitacora", detalle: { clase: "nota" }, texto, caso_id: caso.id, cliente_id: caso.cliente_id || null });
+    const subir = async (tipo, files) => {
+      const fs = Array.from(files || []); const buenos = fs.filter(esDocOk); const malos = fs.length - buenos.length;
+      if (!buenos.length) { setMsg(malos ? "Solo se pueden subir PDF o fotos." : ""); return; }
+      setTrab(tipo); setMsg(`Subiendo ${buenos.length} archivo${buenos.length > 1 ? "s" : ""}…`); let ok = 0, fallo = "";
+      for (const f of buenos) {
+        const pdf = !/^image\//.test(f.type || "");
+        const blob = !pdf && f.size > 6 * 1048576 ? await comprimirFoto(f) : f; // los documentos se guardan tal cual (que se lean bien); solo se reducen fotos enormes
+        const mime = pdf ? "application/pdf" : blob.type || f.type || "image/jpeg";
+        const ext = pdf ? "pdf" : (mime.split("/")[1] || "jpg").replace("jpeg", "jpg");
+        const path = `${caso.id}/docs/${tipo}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+        const up = await sb().storage.from("casos").upload(path, blob, { contentType: mime, upsert: false });
+        if (up.error) { fallo = up.error.message; continue; }
+        const ins = await sb().from("crm_caso_documentos").insert({ caso_id: caso.id, tipo, path, nombre: f.name || null, mime, tamano: blob.size || null, anulada: false });
+        if (!ins.error) ok++; else fallo = ins.error.message;
+      }
+      if (ok) {
+        await nota(`${lbl(DOC_SEG, tipo)}: ${ok} documento${ok > 1 ? "s" : ""} subido${ok > 1 ? "s" : ""}.`);
+        // El compromiso de pago es la confirmación de que el seguro paga: el peritaje pasa a «Aprobado» si aún no lo estaba
+        if (tipo === "compromiso_pago" && ["pendiente", "enviado"].includes(caso.seguro_estado || "pendiente"))
+          await guardar({ seguro_estado: "aprobado" }, "Peritaje: Aprobado (se ha subido el compromiso de pago).");
+      }
+      setTrab(null); setMsg(fallo ? "No se pudo subir algún archivo: " + fallo : malos ? `Subido. ${malos} archivo${malos > 1 ? "s" : ""} no era${malos > 1 ? "n" : ""} PDF ni foto.` : ""); cargar();
+    };
+    const quitar = async (x) => {
+      if (!window.confirm(`¿Quitar «${x.nombre || lbl(DOC_SEG, x.tipo)}»? Deja de verse aquí (queda en el historial).`)) return;
+      const r = await sb().from("crm_caso_documentos").update({ anulada: true }).eq("id", x.id);
+      if (r.error) { setMsg("No se pudo quitar: " + r.error.message); return; }
+      await nota(`${lbl(DOC_SEG, x.tipo)}: documento quitado (${x.nombre || "sin nombre"}).`); cargar();
+    };
+    const de = (t) => (docs || []).filter((x) => x.tipo === t);
+    const fila = ([t, l]) => { const xs = de(t);
+      return h("div", { key: t, "data-crm-docseg": t,
+          onDragOver: (e) => { if (!Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes("Files") || trab) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; setSobre(t); },
+          onDragLeave: () => setSobre((v) => (v === t ? null : v)),
+          onDrop: (e) => { if (!Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes("Files")) return; e.preventDefault(); e.stopPropagation(); setSobre(null); if (!trab) subir(t, e.dataTransfer.files); },
+          style: { border: `1px ${sobre === t ? "dashed" : "solid"} ${sobre === t ? T.rust : T.border}`, borderRadius: "10px", padding: "8px 10px", background: sobre === t ? "rgba(255,255,255,.7)" : T.surface } },
+        h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+          h("b", { style: { fontSize: "13.5px" } }, l),
+          xs.length ? h(Chip, { c: "verde" }, `✓ ${xs.length > 1 ? xs.length + " documentos" : "Subido"}`) : h(Chip, { c: "ambar" }, "Falta"),
+          h("div", { style: { flex: 1 } }),
+          h("button", { "data-crm-docseg-subir": t, disabled: !!trab, onClick: () => refDe(t).current && refDe(t).current.click(), style: btn(T, "s") }, trab === t ? "Subiendo…" : "📎 Subir PDF o foto"),
+          h("input", { ref: refDe(t), type: "file", accept: "application/pdf,.pdf,image/*", multiple: true, style: { display: "none" }, onChange: (e) => { subir(t, e.target.files); e.target.value = ""; } })),
+        xs.length ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "6px" } }, xs.map((x) => h("div", { key: x.id, "data-crm-docseg-doc": x.id, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", flexWrap: "wrap" } },
+          h("span", null, /pdf/.test(x.mime || "") ? "📄" : "🖼"),
+          urls[x.path] ? h("a", { href: urls[x.path], target: "_blank", rel: "noopener", "data-crm-docseg-abrir": x.id, style: { color: T.ink, fontWeight: 700 } }, x.nombre || lbl(DOC_SEG, x.tipo)) : h("b", null, x.nombre || lbl(DOC_SEG, x.tipo)),
+          h("span", { style: { color: T.inkSoft } }, [fFechaHora(x.created_at), x.created_by ? quien(x.created_by) : "", pesoTxt(x.tamano)].filter(Boolean).join(" · ")),
+          h("div", { style: { flex: 1 } }),
+          urls[x.path] ? h("a", { href: urls[x.path], target: "_blank", rel: "noopener", style: { ...btn(T), textDecoration: "none", padding: "3px 10px", fontSize: "12px" } }, "Abrir") : null,
+          h("button", { "data-crm-docseg-quitar": x.id, onClick: () => quitar(x), style: { ...btn(T), color: T.danger, padding: "3px 10px", fontSize: "12px" } }, "Quitar")))) : null,
+        h("input", { "aria-label": `Pegar ${l.toLowerCase()}`, "data-crm-docseg-pegar": t, value: "", onChange: () => {}, readOnly: false,
+          onPaste: (e) => { const fs = Array.from((e.clipboardData && e.clipboardData.files) || []); e.preventDefault(); if (!fs.length) { setMsg("Lo que has copiado no es un archivo ni una imagen."); return; } subir(t, fs); },
+          placeholder: "o arrástralo aquí, o haz clic aquí y pega con Ctrl+V",
+          style: { display: "block", width: "100%", boxSizing: "border-box", marginTop: "6px", border: `1px dashed ${T.border}`, borderRadius: "8px", padding: "5px 10px", fontSize: "12px", textAlign: "center", fontFamily: "inherit", background: "transparent", color: T.inkSoft } })); };
+    return h("div", { "data-crm-docs-seguro": "1", style: { display: "flex", flexDirection: "column", gap: "6px" } },
+      h("div", { style: { fontSize: "12px", fontWeight: 800, color: T.inkSoft } }, "Documentos del seguro"),
+      docs == null ? h("div", { style: { fontSize: "12.5px", color: T.inkSoft } }, "Cargando…") : DOC_SEG.map(fila),
+      msg ? h("div", { style: { fontSize: "12.5px", color: /^No se|^Solo|no es/.test(msg) ? T.danger : T.inkSoft } }, msg) : null);
+  }
   function SeguroCaso({ T, caso, total, totalDe, partes = [], marcarPagadoExtra, guardarPago, guardar, guardando }) {
     const I = inp(T);
     const ini = () => ({ seguro_aseguradora: caso.seguro_aseguradora || "", seguro_siniestro: caso.seguro_siniestro || "", seguro_perito: caso.seguro_perito || "", franquicia: caso.franquicia == null ? "" : String(caso.franquicia).replace(".", ",") });
@@ -1263,6 +1337,7 @@
         : h("button", { "data-crm-seg-pagar": k, disabled: guardando, onClick: () => (guardarPago || guardar)({ [k]: new Date().toISOString() }, "Pago apuntado."), style: btn(T, "s") }, "Marcar pagado")));
     return h(Box, { T, tone: "azul" }, h(Lbl, { T }, "Seguro · peritaje"),
       h("div", { "data-crm-seguro": "1", style: { display: "flex", flexDirection: "column", gap: "8px" } },
+        h(DocsSeguro, { T, caso, guardar }),
         h("div", { style: { display: "grid", gridTemplateColumns: "1.2fr 1fr 1.2fr", gap: "8px" } },
           h(Field, { T, label: "Aseguradora" }, h("input", { "aria-label": "Aseguradora", value: d.seguro_aseguradora, onChange: (e) => setD((x) => ({ ...x, seguro_aseguradora: e.target.value })), style: I })),
           h(Field, { T, label: "Nº de siniestro" }, h("input", { "aria-label": "Nº de siniestro", value: d.seguro_siniestro, onChange: (e) => setD((x) => ({ ...x, seguro_siniestro: e.target.value })), style: I })),
