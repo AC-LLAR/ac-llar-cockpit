@@ -697,12 +697,25 @@
         h("button", { "data-envio-wa": "1", onClick: () => abrir("wa"), style: btn(T, "wa") }, "💬 Avisar por WhatsApp"), h("button", { "data-envio-email": "1", onClick: () => abrir("email"), style: btn(T) }, "✉ Avisar por email"),
         onEditar ? h("button", { onClick: onEditar, style: { ...btn(T, "s"), color: T.inkSoft } }, "Corregir datos del envío") : null));
   }
-  // ---- Vincular a mano una oferta o un pedido de servicio pegando su nº (p. ej. hecha a nombre de CLIENTES VARIOS)
+  // ---- Vincular a mano una oferta, un pedido o una factura de servicio pegando su nº (p. ej. hecha a nombre de CLIENTES VARIOS)
   function VincularDocBC({ T, caso, guardar, guardando, onCaso }) {
     const [txt, setTxt] = useState(""); const [info, setInfo] = useState(null); const [busy, setBusy] = useState(false);
     const I = inp(T);
     const comprobar = async () => {
       const no = norm(txt).replace(/\s+/g, ""); if (!no) return; setBusy(true); setInfo(null);
+      if (/^F/i.test(no)) { // factura de servicio (FVS…): p. ej. un caso sin oferta ni pedido de un cliente que ya pagó y se fue
+        try {
+          const [r, o, ex] = await Promise.all([
+            sb().from("bc_facturas_servicio").select("*").ilike("no", no).limit(2),
+            sb().from("crm_casos").select("id,estado,cliente:crm_clientes(nombre,apellidos)").eq("factura_bc", no).limit(5),
+            sb().from("crm_casos").select("id,estado,cliente:crm_clientes(nombre,apellidos)").contains("docs_extra", [{ factura: no }]).limit(5)]);
+          const doc = (r.data || [])[0] || null; const fno = doc ? doc.no : no;
+          const otros = [...(o.data || []), ...(ex.data || [])].filter((x, i, a) => x.id !== caso.id && a.findIndex((y) => y.id === x.id) === i);
+          const aqui = docsDeCaso(caso).some((x) => norm(x.factura || "") === norm(fno));
+          setInfo({ no: fno, doc, tipo: "factura", otros, aqui });
+        } catch (e) { setInfo({ no, doc: null, tipo: "factura", otros: [] }); }
+        setBusy(false); return;
+      }
       try {
         const [r, o] = await Promise.all([
           sb().from("bc_servicio").select("*").ilike("no", no).limit(2),
@@ -721,22 +734,45 @@
       const titular = info.doc && info.doc.cliente_nombre ? ` (en BC a nombre de ${info.doc.cliente_nombre})` : "";
       if (await guardar(p, `${info.tipo === "pedido" ? "Pedido" : "Oferta"} ${info.no} vinculado a mano${titular}.` + (p.estado ? " Estado: Presupuesto hecho." : ""))) { setTxt(""); setInfo(null); }
     };
+    // Factura: va a la oferta/pedido del caso que aún no tenga factura, o como factura del caso si no tiene ningún documento, o aparte
+    const titularF = () => (info.doc && info.doc.cliente_nombre ? ` (en BC a nombre de ${info.doc.cliente_nombre})` : "");
+    const sinFac = info && info.tipo === "factura" ? [
+      ...((caso.oferta_bc || caso.pedido_bc) && !caso.factura_bc ? [{ i: -1, doc: caso.pedido_bc || caso.oferta_bc }] : []),
+      ...(Array.isArray(caso.docs_extra) ? caso.docs_extra : []).map((x, i) => ({ i, x })).filter((y) => y.x && (y.x.oferta || y.x.pedido) && !y.x.factura).map((y) => ({ i: y.i, doc: y.x.pedido || y.x.oferta }))] : [];
+    const facA = async (hueco) => { const t = `Factura ${info.no} vinculada a mano${titularF()}`;
+      const p = hueco.i < 0 ? { factura_bc: info.no } : { docs_extra: (caso.docs_extra || []).map((x, i) => (i === hueco.i ? { ...x, factura: info.no } : x)) };
+      if (await guardar(p, `${t} como factura de ${hueco.doc}.`)) { setTxt(""); setInfo(null); } };
+    const facPrincipal = async () => { const antes = caso.factura_bc;
+      if (await guardar({ factura_bc: info.no }, `Factura ${info.no} vinculada a mano${titularF()}${antes ? ` en lugar de ${antes}` : " como factura del caso"}.`)) { setTxt(""); setInfo(null); } };
+    const facAparte = async () => {
+      if (await guardar({ docs_extra: [...docsExtra(caso), { factura: info.no }] }, `Factura ${info.no} añadida al caso como otro documento${titularF()}. Se suma al total.`)) { setTxt(""); setInfo(null); } };
+    const sinDocs = !caso.oferta_bc && !caso.pedido_bc && !caso.factura_bc;
+    const accionesFactura = () => info.aqui ? h("div", { style: { color: T.ok, fontWeight: 700 } }, "Ya está en este caso.")
+      : h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+        sinFac.map((x) => h("button", { key: x.i, "data-crm-vincular-fac-de": x.doc, onClick: () => facA(x), disabled: guardando, style: btn(T, "p") }, `Es la factura de ${x.doc}`)),
+        sinDocs ? h("button", { "data-crm-vincular-fac": "principal", onClick: facPrincipal, disabled: guardando, style: btn(T, "p") }, "Vincular como factura del caso") : null,
+        !sinDocs && caso.factura_bc ? h("button", { "data-crm-vincular-fac": "sustituir", onClick: facPrincipal, disabled: guardando, style: btn(T, "s") }, `Sustituir ${caso.factura_bc}`) : null,
+        !sinDocs ? h("button", { "data-crm-vincular-fac": "aparte", onClick: facAparte, disabled: guardando, style: btn(T, sinFac.length ? "s" : "p") }, "+ Añadir como otro documento") : null);
     const yaTiene = info && (info.tipo === "pedido" ? caso.pedido_bc : caso.oferta_bc);
     const anadir = async () => { // otro documento del mismo caso (p. ej. una oferta por vehículo): se cobra todo junto
       const titular = info.doc && info.doc.cliente_nombre ? ` (en BC a nombre de ${info.doc.cliente_nombre})` : "";
       if (await guardar({ docs_extra: [...docsExtra(caso), { [info.tipo]: info.no }] }, `${info.tipo === "pedido" ? "Pedido" : "Oferta"} ${info.no} añadido al caso como otro documento${titular}. Se cobra todo junto.`)) { setTxt(""); setInfo(null); }
     };
     return h("div", { "data-crm-vincular-manual": "1", style: { borderTop: `1px solid ${T.border}`, marginTop: "8px", paddingTop: "8px", display: "flex", flexDirection: "column", gap: "6px" } },
-      h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "¿La oferta o el pedido está a nombre de otro cliente en BC (p. ej. CLIENTES VARIOS)? Pega su nº:"),
+      h("div", { style: { fontSize: "12px", color: T.inkSoft } }, "Pega el nº de una oferta, un pedido o una factura de servicio de BC (también si está a nombre de otro cliente, p. ej. CLIENTES VARIOS):"),
       h("div", { style: { display: "flex", gap: "6px" } },
-        h("input", { value: txt, onChange: (e) => { setTxt(e.target.value); setInfo(null); }, onKeyDown: (e) => { if (e.key === "Enter") comprobar(); }, "aria-label": "Nº de oferta o pedido de BC", placeholder: "p. ej. OFSER26-0215",
+        h("input", { value: txt, onChange: (e) => { setTxt(e.target.value); setInfo(null); }, onKeyDown: (e) => { if (e.key === "Enter") comprobar(); }, "aria-label": "Nº de oferta, pedido o factura de BC", placeholder: "p. ej. OFSER26-0215, PSERV26-0507 o FVS26-00337",
           style: { ...I, flex: 1, padding: "6px 8px", fontFamily: "'JetBrains Mono', monospace", fontSize: "13px" } }),
         h("button", { "data-crm-vincular-buscar": "1", onClick: comprobar, disabled: busy || !txt.trim(), style: btn(T, "s") }, busy ? "Buscando…" : "Buscar en BC")),
       info ? h("div", { "data-crm-vincular-info": "1", style: { background: info.doc ? CH.azul.bg : CH.ambar.bg, border: `1px solid ${info.doc ? CH.azul.bd : CH.ambar.bd}`, borderRadius: "10px", padding: "8px 10px", fontSize: "13px", display: "flex", flexDirection: "column", gap: "6px" } },
-        info.doc ? h("div", null, h("b", null, `${info.tipo === "pedido" ? "Pedido" : "Oferta"} ${info.doc.no}`), ` · a nombre de `, h("b", null, info.doc.cliente_nombre || info.doc.cliente_no || "—"), ` · ${eur(info.doc.importe_iva)} IVA incl.`, info.doc.activo === false ? " · ya no está abierta en BC" : "")
+        info.tipo === "factura" ? (info.doc ? h("div", null, h("b", null, `Factura ${info.doc.no}`), ` · ${fFecha(info.doc.fecha)} · a nombre de `, h("b", null, info.doc.cliente_nombre || info.doc.cliente_no || "—"), ` · ${eur(info.doc.importe_iva)} IVA incl. · `,
+              info.doc.cobrada ? h("span", { style: { color: T.ok, fontWeight: 700 } }, "cobrada en BC") : h("span", { style: { color: CH.ambar.fg, fontWeight: 700 } }, `pendiente de cobro en BC: ${eur(info.doc.pendiente)}`))
+            : h("div", null, `No encuentro la factura ${info.no} en BC. Si la acabas de registrar, pulsa “Actualizar desde BC” arriba y vuelve a buscar. Puedes vincularla igualmente.`))
+        : info.doc ? h("div", null, h("b", null, `${info.tipo === "pedido" ? "Pedido" : "Oferta"} ${info.doc.no}`), ` · a nombre de `, h("b", null, info.doc.cliente_nombre || info.doc.cliente_no || "—"), ` · ${eur(info.doc.importe_iva)} IVA incl.`, info.doc.activo === false ? " · ya no está abierta en BC" : "")
           : h("div", null, `No encuentro ${info.no} en BC. Si la acabas de crear, pulsa “Actualizar desde BC” arriba y vuelve a buscar. Puedes vincularla igualmente como ${info.tipo}.`),
         info.otros.length ? h("div", { style: { color: CH.rojo.fg } }, "⚠ Ya está vinculada a otro caso: ", info.otros.map((x) => h("span", { key: x.id, role: "link", className: "acl-link", onClick: () => onCaso && onCaso(x.id), style: { marginRight: "8px" } }, nombreCli(x.cliente) || "caso"))) : null,
-        info.aqui ? h("div", { style: { color: T.ok, fontWeight: 700 } }, "Ya está en este caso.")
+        info.tipo === "factura" ? accionesFactura()
+        : info.aqui ? h("div", { style: { color: T.ok, fontWeight: 700 } }, "Ya está en este caso.")
           : yaTiene || (info.tipo === "oferta" && caso.pedido_bc) ? h(React.Fragment, null,
             h("div", { style: { color: T.inkSoft } }, `Este caso ya tiene ${yaTiene ? (info.tipo === "pedido" ? "el pedido " : "la oferta ") + yaTiene : "documento de BC"}. Puedes añadirlo como otro documento (p. ej. otro vehículo): se suma y se cobra todo junto.`),
             h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
@@ -1787,7 +1823,7 @@
                   altaMsg && altaMsg.dup ? h("button", { onClick: () => onCliente(caso.cliente_id), style: btn(T, "p") }, "Revisar en la ficha del cliente") : h("button", { "data-crm-alta-caso": "1", onClick: altaDesdeCaso, style: btn(T, "p") }, "Dar de alta en BC"),
                   h("button", { "data-crm-ya-en-bc": "1", onClick: () => onCliente(caso.cliente_id), style: btn(T) }, "Ya existe en BC: vincular"),
                   altaMsg && altaMsg.txt ? h("span", { style: { fontSize: "12.5px", color: altaMsg.err || altaMsg.dup ? T.danger : T.ok } }, altaMsg.txt) : null,
-                  caso.oferta_bc || caso.pedido_bc ? h("div", { style: { width: "100%" } }, caso.oferta_bc ? docBox("Oferta de servicio", "oferta_bc", oferta) : null, caso.pedido_bc ? docBox("Pedido de servicio", "pedido_bc", pedido) : null, facturaBox(), extrasBox()) : null,
+                  caso.oferta_bc || caso.pedido_bc || caso.factura_bc || multi ? h("div", { style: { width: "100%" } }, caso.oferta_bc ? docBox("Oferta de servicio", "oferta_bc", oferta) : null, caso.pedido_bc ? docBox("Pedido de servicio", "pedido_bc", pedido) : null, facturaBox(), extrasBox()) : null,
                   h("div", { style: { width: "100%" } }, h(VincularDocBC, { T, caso, guardar, guardando, onCaso: (id) => abrirAbierto({ kind: "caso", id }) }))))
             : h(React.Fragment, null,
               sugerencia ? h("div", { "data-crm-sugerencia": "1", style: { background: CH.azul.bg, border: `1px solid ${CH.azul.bd}`, borderRadius: "10px", padding: "10px 12px", fontSize: "13px", marginBottom: "8px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
